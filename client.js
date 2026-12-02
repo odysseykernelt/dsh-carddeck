@@ -1,5 +1,5 @@
 /**
- * dsh-artifact — browser half.
+ * dsh-carddeck — browser half.
  *
  * Renders one `artifact` tool call as an interactive card. The full block
  * payload is read from `tool/call.arguments` (persisted by the session log,
@@ -15,7 +15,7 @@
  * on unload (the same discipline the first-party composer chips use).
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-artifact',
+  id: 'dsh-carddeck',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -488,7 +488,7 @@ window.__ModuleLoader__.load({
     function insertStyles(css) {
       const node = document.createElement('style');
       node.textContent = css;
-      node.setAttribute('data-dsh-artifact', '');
+      node.setAttribute('data-dsh-carddeck', '');
       document.head.appendChild(node);
       return () => { node.remove(); };
     }
@@ -516,7 +516,7 @@ window.__ModuleLoader__.load({
             ArtifactRow,
           ));
         } catch (error) {
-          console.error('[dsh-artifact] tool.call.toolview unavailable:', error);
+          console.error('[dsh-carddeck] tool.call.toolview unavailable:', error);
         }
       },
     };

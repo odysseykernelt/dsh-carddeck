@@ -1,4 +1,4 @@
-// dsh-artifact — host half.
+// dsh-carddeck — host half.
 //
 // One tool, `artifact`. The FULL block payload lives in `tool/call.arguments`,
 // which the session log persists verbatim — replay, fork and reload all keep
@@ -15,12 +15,12 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { LIMITS, BLOCKS, validateArtifact } from './artifact-schema.js'
 
-export const name = 'dsh-artifact'
+export const name = 'dsh-carddeck'
 export const inject = ['tools', 'agents', 'systemPrompt']
 
 const USAGE_ORDER = 820
 
-const USAGE = `# 回复里的卡片（dsh-artifact）
+const USAGE = `# 回复里的卡片（dsh-carddeck）
 
 你有一个工具 \`artifact\`，把一份可交互的卡片插进回复里——文档、对照表、图表或闪卡。卡片渲染在工具调用的位置，所以一回合可以写成「正文 → 卡片 → 正文」；同一张卡只出现一次。
 
@@ -91,7 +91,7 @@ export function apply(ctx) {
     try {
       const fiber = agent.ctx.inject(['systemPrompt'], (c) => {
         c.systemPrompt.section({
-          name: 'dsh-artifact:usage',
+          name: 'dsh-carddeck:usage',
           order: USAGE_ORDER,
           interpolate: false,
           text: USAGE,
@@ -99,14 +99,14 @@ export function apply(ctx) {
       })
       installs.set(agent, fiber)
     } catch (error) {
-      ctx.logger?.warn?.(`dsh-artifact: 注入使用说明失败：${String(error)}`)
+      ctx.logger?.warn?.(`dsh-carddeck: 注入使用说明失败：${String(error)}`)
     }
   }
   const remove = (agent) => {
     const fiber = installs.get(agent)
     if (fiber === undefined) return
     installs.delete(agent)
-    fiber.dispose?.()?.catch?.((error) => ctx.logger?.warn?.(`dsh-artifact: 卸载说明失败：${String(error)}`))
+    fiber.dispose?.()?.catch?.((error) => ctx.logger?.warn?.(`dsh-carddeck: 卸载说明失败：${String(error)}`))
   }
 
   ctx.effect(() => {

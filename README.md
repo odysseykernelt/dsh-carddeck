@@ -1,4 +1,4 @@
-# dsh-artifact
+# dsh-carddeck
 
 Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可交互 artifact 渲染。
 
@@ -17,7 +17,7 @@ Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可�
 ## 上下文注入
 
 工具描述只说明「能调什么」，使用说明由插件注入系统提示词：每个 agent 创建时，
-在它自己的 ctx 里 `systemPrompt.section({ name: 'dsh-artifact:usage', order: 820 })`
+在它自己的 ctx 里 `systemPrompt.section({ name: 'dsh-carddeck:usage', order: 820 })`
 挂一段 markdown——和桌宠把身体说明放进人设的方式是同一个位置：模型每轮都看得见，
 不需要工具轮询，也不需要用户手动粘贴。
 
@@ -34,7 +34,7 @@ agent 释放时对应的 fiber 一并 dispose。
 | `artifact-schema.js` | 纯函数校验 + 限制常量，零依赖，Node/浏览器通用 |
 | `artifact-schema.test.js` | node:test 单测（7 例），`node artifact-schema.test.js` |
 | `client.js` | 客户端半部，手写 bundle（无构建），只用 createElement/useState/useEffect |
-| `cordis.patch.yml` | bundle patch：`- insert: dsh-artifact` 一行 |
+| `cordis.patch.yml` | bundle patch：`- insert: dsh-carddeck` 一行 |
 | `locale/zh.json` `locale/en.json` | 插件页文案（slot 内文案在 client.js 的 DICTS） |
 | `icon.svg` | 插件图标 |
 

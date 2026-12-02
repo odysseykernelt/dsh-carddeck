@@ -1,4 +1,4 @@
-// dsh-artifact — shared schema / limits / validation.
+// dsh-carddeck — shared schema / limits / validation.
 //
 // Pure ESM, zero dependencies, runnable in Node and the browser.
 // validateArtifact() is a pure function: it never mutates `args`; when a
