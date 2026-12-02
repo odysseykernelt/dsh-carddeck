@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<style>
+:root {
+  --dsw-alias-label-primary: #e6e8ee;
+  --dsw-alias-label-secondary: #9aa3b2;
+  --dsw-alias-label-tertiary: #7b8494;
+  --dsw-alias-border-l1: rgba(255,255,255,.1);
+  --dsw-alias-bg-layer-1: #1a1e27;
+  --dsw-alias-bg-layer-2: #232836;
+  --dsw-alias-state-success-primary: #12b886;
+  --dsw-alias-state-info-primary: #3b82f6;
+  --dsw-alias-state-warning-primary: #b7791f;
+  --dsw-alias-state-error-primary: #e5484d;
+}
+html, body { margin: 0; background: #12151c; }
+body { padding: 28px; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: var(--dsw-alias-label-primary); }
+
+.dsa-row { border: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.2));
+  border-radius: 12px; padding: 12px 14px; margin: 4px 0;
+  background: var(--dsw-alias-bg-layer-1, transparent); }
+.dsa-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.dsa-title { font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary, inherit); }
+.dsa-sub { font-size: 12px; color: var(--dsw-alias-label-secondary, #888); }
+.dsa-block { margin: 8px 0; font-size: 13px; line-height: 1.6;
+  color: var(--dsw-alias-label-primary, inherit); }
+.dsa-block p { margin: 6px 0; }
+.dsa-row h1, .dsa-row h2, .dsa-row h3, .dsa-row h4, .dsa-row h5, .dsa-row h6 {
+  color: var(--dsw-alias-label-primary, inherit); line-height: 1.35; }
+.dsa-row h1 { font-size: 26px; font-weight: 650; }
+.dsa-row h2 { font-size: 22px; font-weight: 650; }
+.dsa-row h3 { font-size: 18px; font-weight: 600; }
+.dsa-row h4 { font-size: 16px; font-weight: 600; }
+.dsa-row h5 { font-size: 14px; font-weight: 600; }
+.dsa-row h6 { font-size: 12px; font-weight: 600; letter-spacing: .02em;
+  color: var(--dsw-alias-label-secondary, #888); }
+.dsa-block ul, .dsa-block ol { margin: 4px 0; padding-left: 20px; }
+.dsa-block code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px; background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,.12));
+  border-radius: 4px; padding: 1px 4px; }
+.dsa-callout { padding: 10px 12px; border-radius: 8px; border-left: 3px solid currentColor;
+  background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,.06)); margin: 8px 0; font-size: 13px; }
+.dsa-callout[data-tone="info"] { color: var(--dsw-alias-state-info-primary, #3b82f6); }
+.dsa-callout[data-tone="success"] { color: var(--dsw-alias-state-success-primary, #12b886); }
+.dsa-callout[data-tone="warning"] { color: var(--dsw-alias-state-warning-primary, #b7791f); }
+.dsa-callout[data-tone="danger"] { color: var(--dsw-alias-state-error-primary, #e5484d); }
+.dsa-callout-title { font-weight: 600; margin-bottom: 2px; }
+.dsa-callout-body { color: var(--dsw-alias-label-primary, inherit); }
+.dsa-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px;
+  background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,.08));
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.15));
+  border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 8px 0; white-space: pre; }
+.dsa-code-name { font-size: 11px; color: var(--dsw-alias-label-tertiary, #999); margin-bottom: 4px; }
+.dsa-stats { display: flex; gap: 16px; flex-wrap: wrap; margin: 8px 0; }
+.dsa-stat { min-width: 90px; }
+.dsa-stat-label { font-size: 12px; color: var(--dsw-alias-label-secondary, #888); }
+.dsa-stat-value { font-size: 20px; font-weight: 700;
+  color: var(--dsw-alias-label-primary, inherit); }
+.dsa-stat-delta { font-size: 12px; color: var(--dsw-alias-state-success-primary, #12b886); }
+.dsa-table-wrap { overflow-x: auto; margin: 8px 0; }
+.dsa-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.dsa-table td, .dsa-table th { border-bottom: 1px solid var(--dsw-alias-border-l1, #ddd);
+  padding: 6px 8px; text-align: left; }
+.dsa-table th { color: var(--dsw-alias-label-secondary, #888); font-weight: 600; }
+.dsa-chart { margin: 8px 0; }
+.dsa-chart-title { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.dsa-chart-note { font-size: 11px; color: var(--dsw-alias-label-tertiary, #999); margin-top: 4px; }
+.dsa-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px;
+  color: var(--dsw-alias-label-secondary, #888); margin-top: 4px; }
+.dsa-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.dsa-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.dsa-flash { border: 1px solid var(--dsw-alias-border-l1, #ddd); border-radius: 10px;
+  padding: 24px; text-align: center; cursor: pointer; margin: 8px 0;
+  background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,.04)); }
+.dsa-flash:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, #4c8dff); outline-offset: 1px; }
+.dsa-flash-tag { font-size: 11px; color: var(--dsw-alias-label-tertiary, #999); margin-bottom: 8px; }
+.dsa-flash-q { font-size: 15px; font-weight: 600; }
+.dsa-flash-a { font-size: 14px; white-space: pre-wrap; text-align: left; }
+.dsa-flash-hint { font-size: 11px; color: var(--dsw-alias-label-tertiary, #999); margin-top: 10px; }
+.dsa-flash-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.dsa-btn { border: 1px solid var(--dsw-alias-border-l1, #ddd); background: transparent;
+  border-radius: 8px; padding: 6px 12px; cursor: pointer; color: inherit; font: inherit;
+  font-size: 12px; }
+.dsa-btn:hover { background: var(--dsw-alias-bg-layer-3, rgba(128,128,128,.12)); }
+.dsa-btn[data-primary="true"] { background: var(--dsw-alias-label-primary, #111);
+  color: var(--dsw-alias-bg-layer-1, #fff); }
+.dsa-btn[disabled] { opacity: .4; cursor: default; }
+.dsa-divider { border: none; border-top: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.2));
+  margin: 12px 0; }
+.dsa-badge { font-size: 11px; border: 1px solid var(--dsw-alias-border-l1, #ddd);
+  border-radius: 999px; padding: 1px 8px; color: var(--dsw-alias-label-secondary, #888); }
+/* Entrance: a spring-ish scale/translate, then blocks reveal one by one so the
+   artifact expands like a streamed reply instead of popping in whole. */
+.dsa-row { animation: dsa-spring-in .28s cubic-bezier(.2, 1.15, .3, 1) both; }
+@keyframes dsa-spring-in {
+  from { opacity: 0; transform: scale(.965) translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.dsa-reveal { animation: dsa-reveal-in .22s ease-out both; }
+@keyframes dsa-reveal-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsa-row, .dsa-reveal { animation: none; }
+}
+
+</style></head>
+<body>
+<div class="dsa-row" style="max-width:960px">
+  <div class="dsa-head"><div class="dsa-title">dsh-carddeck 预览</div><div class="dsa-sub">document · 5 blocks</div></div>
+  <h2 class="dsa-block" style="margin:10px 0 4px">一张卡片的样子</h2>
+  <div class="dsa-block"><p>正文、<strong>粗体</strong>、<code>行内代码</code> 与卡片交织在同一条回复里；内容随 <code>tool/call</code> 参数落进 session 日志。</p></div>
+  <div class="dsa-stats">
+    <div class="dsa-stat"><div class="dsa-stat-label">块类型</div><div class="dsa-stat-value">10</div></div>
+    <div class="dsa-stat"><div class="dsa-stat-label">网络请求</div><div class="dsa-stat-value">0</div></div>
+    <div class="dsa-stat"><div class="dsa-stat-label">刷新后</div><div class="dsa-stat-value">还在</div></div>
+  </div>
+  <div class="dsa-chart">
+    <div class="dsa-chart-title">能力自评</div>
+    <svg viewBox="0 0 760 260" width="100%" height="260" role="img" aria-label="柱状图"><line x1="36" y1="226.0" x2="752" y2="226.0" stroke="rgba(255,255,255,.08)" stroke-dasharray="3 4"/>
+<text x="0" y="230.0" font-size="11" fill="#7b8494">0</text>
+<line x1="36" y1="173.5" x2="752" y2="173.5" stroke="rgba(255,255,255,.08)" stroke-dasharray="3 4"/>
+<text x="0" y="177.5" font-size="11" fill="#7b8494">2.5</text>
+<line x1="36" y1="121.0" x2="752" y2="121.0" stroke="rgba(255,255,255,.08)" stroke-dasharray="3 4"/>
+<text x="0" y="125.0" font-size="11" fill="#7b8494">5</text>
+<line x1="36" y1="68.5" x2="752" y2="68.5" stroke="rgba(255,255,255,.08)" stroke-dasharray="3 4"/>
+<text x="0" y="72.5" font-size="11" fill="#7b8494">7.5</text>
+<line x1="36" y1="16.0" x2="752" y2="16.0" stroke="rgba(255,255,255,.08)" stroke-dasharray="3 4"/>
+<text x="0" y="20.0" font-size="11" fill="#7b8494">10</text><rect x="115.2" y="37.0" width="46" height="189.0" rx="4" fill="#5b7cfa"/>
+<text x="138.2" y="248" text-anchor="middle" font-size="12" fill="#9aa3b2">文本</text>
+<rect x="276.4" y="58.0" width="46" height="168.0" rx="4" fill="#5b7cfa"/>
+<text x="299.4" y="248" text-anchor="middle" font-size="12" fill="#9aa3b2">表格</text>
+<rect x="437.6" y="58.0" width="46" height="168.0" rx="4" fill="#5b7cfa"/>
+<text x="460.6" y="248" text-anchor="middle" font-size="12" fill="#9aa3b2">图表</text>
+<rect x="598.8" y="37.0" width="46" height="189.0" rx="4" fill="#5b7cfa"/>
+<text x="621.8" y="248" text-anchor="middle" font-size="12" fill="#9aa3b2">闪卡</text></svg>
+    <div class="dsa-chart-note">示意数据，不是实测</div>
+  </div>
+  <div class="dsa-callout" data-tone="success"><div class="dsa-callout-title">本地交互</div><div class="dsa-callout-body">翻面、切换、标记掌握全部在前端状态里完成，不唤醒模型。</div></div>
+</div>
+</body></html>

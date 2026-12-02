@@ -1,6 +1,12 @@
 # dsh-carddeck
 
+[![CI](https://github.com/odysseykernelt/dsh-carddeck/actions/workflows/ci.yml/badge.svg)](https://github.com/odysseykernelt/dsh-carddeck/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/dsh-carddeck.svg)](https://www.npmjs.com/package/dsh-carddeck)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可交互 artifact 渲染。
+
+![dsh-carddeck 预览](docs/preview.png)
 
 ## 原理
 
