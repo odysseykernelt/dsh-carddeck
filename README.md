@@ -74,24 +74,3 @@ Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 | chart 数据点 | 60 | 截断 + 警告 |
 | flashcards 张数 | 40 | 拒绝 |
 
-## 安装（未在仓库内执行）
-
-经 `plugin_manager install_bundle` 或 Plugins 面板「添加插件」指向本目录
-（本地目录安装 = 链接 checkout）。安装会改 profile，执行前先确认；
-回滚：面板禁用或删目录 + 移除 profile 行。
-
-## 验收清单（安装后）
-
-1. 渲染文本 + callout → 卡片而非裸 JSON
-2. 刷新页面 → 卡片仍在（tool/call 重放）
-3. 新开会话 → 卡片仍在
-4. 明暗主题切换 → 颜色跟随 `--dsw-alias-*`
-5. 未知 block → 占位行，不白屏
-6. >48KB → `ARTIFACT_TOO_LARGE`，模型可见可重试
-7. 闪卡翻面/上下张/随机/掌握 → 网络面板 0 请求
-8. 中/英文切换 → 文案跟随
-
-## 明确不做（v1）
-
-任意 HTML / iframe / 脚本 block；新增 session 事件类型；修改第一方交付物
-UI 包；「提交讨论」按钮（避免 UI 触发 LLM 的路径）。
