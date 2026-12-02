@@ -6,7 +6,7 @@
 
 Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可交互 artifact 渲染。
 
-![dsh-carddeck 预览](docs/preview.png)
+![dsh-carddeck 预览](https://github.com/odysseykernelt/dsh-carddeck/raw/main/docs/preview.png)
 
 ## 原理
 
