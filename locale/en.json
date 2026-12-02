@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Artifact cards",
+    "description": "Render reports, tables, charts and flashcards as interactive artifacts in the conversation. The full payload persists with the tool/call log and replays on reload and in new sessions.",
+    "detail": "README.md"
+  }
+}

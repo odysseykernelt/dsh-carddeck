@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Artifact 卡片",
+    "description": "把报告、表格、图表和闪卡作为可交互的 artifact 渲染在对话里。完整内容随 tool/call 日志持久化，刷新和新会话都能重放。",
+    "detail": "README.md"
+  }
+}
