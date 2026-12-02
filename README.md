@@ -14,11 +14,23 @@ Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可�
   下直接全量显示。本地 React 状态做闪卡交互，**零网络请求**。
 - 工具 result 只回一句人类可读文本；blocks 不进 result。
 
+## 上下文注入
+
+工具描述只说明「能调什么」，使用说明由插件注入系统提示词：每个 agent 创建时，
+在它自己的 ctx 里 `systemPrompt.section({ name: 'dsh-artifact:usage', order: 820 })`
+挂一段 markdown——和桌宠把身体说明放进人设的方式是同一个位置：模型每轮都看得见，
+不需要工具轮询，也不需要用户手动粘贴。
+
+这段说明写的是「什么时候用、怎么写正文 → 卡片 → 正文、update 要带完整 blocks、
+别把卡片当文件存储」，以及从 `LIMITS` 直接插值出来的硬限制；文末带版本标记
+`【artifact 卡片·完】（说明 2026-12-02 版）`，和身体说明的「完」行同一套习惯。
+agent 释放时对应的 fiber 一并 dispose。
+
 ## 文件
 
 | 文件 | 作用 |
 |---|---|
-| `index.js` | 宿主半部：`defineTool` 注册 `artifact` 工具，execute 只校验、无状态 |
+| `index.js` | 宿主半部：注册 `artifact` 工具（execute 只校验、无状态）+ 每 agent 注入使用说明 |
 | `artifact-schema.js` | 纯函数校验 + 限制常量，零依赖，Node/浏览器通用 |
 | `artifact-schema.test.js` | node:test 单测（7 例），`node artifact-schema.test.js` |
 | `client.js` | 客户端半部，手写 bundle（无构建），只用 createElement/useState/useEffect |
