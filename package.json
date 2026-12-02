@@ -1,10 +1,18 @@
 {
   "name": "dsh-artifact",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.3.0",
+  "private": false,
   "type": "module",
   "license": "MIT",
-  "description": "Artifact rows: documents, tables, charts and flashcards rendered from tool arguments.",
+  "description": "Artifact rows for DeepSeek Harness: documents, tables, charts and flip-card decks rendered from tool arguments and persisted in the session log.",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "artifact",
+    "ui",
+    "flashcards"
+  ],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -21,7 +29,7 @@
     "icon.svg"
   ],
   "scripts": {
-    "test": "node --test artifact-schema.test.js"
+    "test": "node artifact-schema.test.js"
   },
   "dsh": {
     "bundle": {
@@ -30,5 +38,12 @@
     "client": {
       "platform": "web"
     }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/odysseykernelt/dsh-artifact.git"
   }
 }

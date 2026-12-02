@@ -148,7 +148,7 @@ function validateChart(b, at, warnings) {
   const points = b.labels.length * b.series.length
   if (points > LIMITS.maxChartPoints) {
     // Caller truncates via normalizeBlock; here it is only a soft-fail signal.
-    warnings.push(`${at}: ${points} data points exceed ${LIMITS.maxChartPoints}, truncated`)
+    warnings.push(`${at}: ${points} data points exceed ${LIMITS.maxChartPoints}, truncated in the renderer`)
   }
   return { ok: true }
 }
@@ -158,7 +158,7 @@ function validateChart(b, at, warnings) {
 function normalizeBlock(b, warnings, index) {
   if (!b || typeof b !== 'object') return b
   if (b.type === 'table' && Array.isArray(b.rows) && b.rows.length > LIMITS.maxTableRows) {
-    warnings.push(`blocks[${index}].rows truncated from ${b.rows.length} to ${LIMITS.maxTableRows}`)
+    warnings.push(`blocks[${index}].rows truncated from ${b.rows.length} to ${LIMITS.maxTableRows} in the renderer`)
     return { ...b, rows: b.rows.slice(0, LIMITS.maxTableRows) }
   }
   if (b.type === 'chart' && Array.isArray(b.labels) && Array.isArray(b.series)) {

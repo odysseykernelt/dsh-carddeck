@@ -34,7 +34,7 @@ export function apply(ctx) {
       baseRevision: { type: 'number', description: 'current revision; bump-check happens client-side (v1 only renders it)' },
     },
     output: {
-      schema: { type: 'object' },
+      schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => [{ type: 'text', text: value.message }],
     },
     async execute(args) {

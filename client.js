@@ -32,6 +32,15 @@ window.__ModuleLoader__.load({
 .dsa-block { margin: 8px 0; font-size: 13px; line-height: 1.6;
   color: var(--dsw-alias-label-primary, inherit); }
 .dsa-block p { margin: 6px 0; }
+.dsa-row h1, .dsa-row h2, .dsa-row h3, .dsa-row h4, .dsa-row h5, .dsa-row h6 {
+  color: var(--dsw-alias-label-primary, inherit); line-height: 1.35; }
+.dsa-row h1 { font-size: 26px; font-weight: 650; }
+.dsa-row h2 { font-size: 22px; font-weight: 650; }
+.dsa-row h3 { font-size: 18px; font-weight: 600; }
+.dsa-row h4 { font-size: 16px; font-weight: 600; }
+.dsa-row h5 { font-size: 14px; font-weight: 600; }
+.dsa-row h6 { font-size: 12px; font-weight: 600; letter-spacing: .02em;
+  color: var(--dsw-alias-label-secondary, #888); }
 .dsa-block ul, .dsa-block ol { margin: 4px 0; padding-left: 20px; }
 .dsa-block code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px; background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,.12));
@@ -87,6 +96,21 @@ window.__ModuleLoader__.load({
   margin: 12px 0; }
 .dsa-badge { font-size: 11px; border: 1px solid var(--dsw-alias-border-l1, #ddd);
   border-radius: 999px; padding: 1px 8px; color: var(--dsw-alias-label-secondary, #888); }
+/* Entrance: a spring-ish scale/translate, then blocks reveal one by one so the
+   artifact expands like a streamed reply instead of popping in whole. */
+.dsa-row { animation: dsa-spring-in .28s cubic-bezier(.2, 1.15, .3, 1) both; }
+@keyframes dsa-spring-in {
+  from { opacity: 0; transform: scale(.965) translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.dsa-reveal { animation: dsa-reveal-in .22s ease-out both; }
+@keyframes dsa-reveal-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsa-row, .dsa-reveal { animation: none; }
+}
 `;
 
     // Plain strings only — the locale service registers/copies these, function
@@ -196,8 +220,13 @@ window.__ModuleLoader__.load({
     const CHART_COLORS = ['#4c6ef5', '#12b886', '#f76707', '#ae3ec9'];
 
     function ChartBlock({ b, i }) {
-      const labels = Array.isArray(b.labels) ? b.labels.map(String) : [];
-      const series = Array.isArray(b.series) ? b.series : [];
+      const rawLabels = Array.isArray(b.labels) ? b.labels.map(String) : [];
+      const rawSeries = Array.isArray(b.series) ? b.series : [];
+      // Same cap as artifact-schema.js: total points <= 60, evaluated client
+      // side because the persisted arguments are never rewritten by the host.
+      const perSeries = Math.max(1, Math.floor(60 / Math.max(1, rawSeries.length)));
+      const labels = rawLabels.slice(0, perSeries);
+      const series = rawSeries.map(s => ({ ...s, values: (s.values ?? []).slice(0, perSeries) }));
       if (!labels.length || !series.length) {
         return h('div', { className: 'dsa-sub' }, 'chart: no data');
       }
@@ -369,7 +398,9 @@ window.__ModuleLoader__.load({
         }
         case 'table': {
           const columns = Array.isArray(b.columns) ? b.columns : [];
-          const rows = Array.isArray(b.rows) ? b.rows : [];
+          // The host cannot rewrite tool arguments, so the truncation promised
+          // by the schema warning is enforced here, with the same limit.
+          const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 200);
           return h('div', { key: i, className: 'dsa-table-wrap' },
             h('table', { className: 'dsa-table' },
               h('thead', null, h('tr', null,
@@ -389,52 +420,69 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function ArtifactRow(props) {
-      const { phase, block } = props;
-      // preparing: args may be a truncated half-JSON stream; parse failure is
-      // expected and renders as "generating". Result phase: full args live on
-      // the persisted tool/call record.
-      const raw = phase === 'preparing'
-        ? block?.argsRaw
-        : (block?.call?.argsRaw ?? block?.argsRaw);
-      const args = parse(raw);
-
+    // One card owns its own flashcard state and its own progressive reveal, so
+    // multiple artifacts in one reply never share an index or a "mastered" set.
+    function ArtifactCard({ item }) {
+      const args = item.args;
+      const blocks = Array.isArray(args.blocks) ? args.blocks : [];
       const [index, setIndex] = React.useState(0);
       const [flipped, setFlipped] = React.useState(false);
       const [mastered, setMastered] = React.useState([]);
+      const [shown, setShown] = React.useState(0);
 
-      // A different call payload (update replayed, session switched) resets
-      // card-local state so index/mastered never leak across artifacts.
       React.useEffect(() => {
         setIndex(0);
         setFlipped(false);
-      }, [raw]);
+        setMastered([]);
+        setShown(0);
+        const reduce = typeof window !== 'undefined'
+          && typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduce) {
+          setShown(blocks.length);
+          return undefined;
+        }
+        let count = 0;
+        // 31 blocks should finish in ~1.2s, not 1.4s+; long documents speed the
+        // cadence up instead of turning the reveal into a slideshow.
+        const step = Math.max(18, Math.min(45, Math.floor(1200 / Math.max(1, blocks.length))));
+        const timer = setInterval(() => {
+          count += 1;
+          setShown(count);
+          if (count >= blocks.length) clearInterval(timer);
+        }, step);
+        return () => clearInterval(timer);
+      }, [item.callId, blocks.length]);
 
-      if (args && args.v !== undefined && args.v !== 1) {
-        return h('div', { className: 'dsa-row' },
-          h('div', { className: 'dsa-title' }, String(args.title ?? 'Artifact')),
-          h('div', { className: 'dsa-sub' }, t('needsUpgrade')));
-      }
-
-      if (!args) {
-        return h('div', { className: 'dsa-row' },
-          h('div', { className: 'dsa-title' }, 'Artifact'),
-          h('div', { className: 'dsa-sub' },
-            t(phase === 'preparing' ? 'generating' : 'incomplete')));
-      }
-
-      const blocks = Array.isArray(args.blocks) ? args.blocks : [];
       const st = { index, setIndex, flipped, setFlipped, mastered, setMastered };
+      const head = [
+        h('div', { className: 'dsa-title', key: 'title' }, String(args.title ?? t('untitled'))),
+        h('div', { className: 'dsa-sub', key: 'sub' },
+          `${String(args.kind ?? '')} · ${blocks.length} ${t('blocksUnit')}`),
+        typeof args.baseRevision === 'number' && args.baseRevision > 0
+          ? h('span', { className: 'dsa-badge', key: 'rev' }, t('updated', args.baseRevision))
+          : null,
+      ];
 
       return h('div', { className: 'dsa-row' },
-        h('div', { className: 'dsa-head' },
-          h('div', { className: 'dsa-title' }, String(args.title ?? t('untitled'))),
-          h('div', { className: 'dsa-sub' },
-            `${String(args.kind ?? '')} · ${blocks.length} ${t('blocksUnit')}`),
-          typeof args.baseRevision === 'number' && args.baseRevision > 0
-            ? h('span', { className: 'dsa-badge' }, t('updated', args.baseRevision))
-            : null),
-        blocks.map((b, i) => renderBlock(b, i, st)));
+        h('div', { className: 'dsa-head' }, head),
+        blocks.slice(0, shown).map((b, i) => h('div', { key: i, className: 'dsa-reveal' },
+          renderBlock(b, i, st))));
+    }
+
+    // The tool row is the artifact's natural place in the reply: prose, card,
+    // prose again. It renders once (no turn-tail copy), and the card itself
+    // animates in and reveals block by block so it reads as part of the answer.
+    function ArtifactRow(props) {
+      const { phase, block } = props;
+      // Wait for the settled call: a card that pops in from a half-streamed
+      // argument string would flicker, and the reply is still being written.
+      if (phase !== 'result') return null;
+      const raw = block && block.call && block.call.argsRaw;
+      const args = parse(raw);
+      const callId = String((block && block.callId) || (block && block.call && block.call.callId) || 'artifact');
+      if (!args) return null;
+      return h(ArtifactCard, { item: { callId, args } });
     }
 
     function insertStyles(css) {
@@ -452,15 +500,24 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(NS, DICTS));
         try {
           const bound = ctx.locale.bind(NS);
-          if (typeof bound === 'function') t = (key, ...args) => fmt(bound(key) ?? DICTS.zh[key] ?? key, ...args);
+          if (typeof bound === 'function') {
+            t = (key, ...args) => fmt(bound(key) ?? DICTS.zh[key] ?? key, ...args);
+          }
         } catch {
           // keep the zh fallback
         }
 
-        ctx.slots.inject(SLOT, () => ctx.slots.register(
-          { name: SLOT, key: 'artifact', locale: NS },
-          (props) => h(ArtifactRow, { ...props, locale: t }),
-        ));
+        // The artifact sits where the call sits in the reply, so prose and
+        // cards interleave (text → card → text). It renders once: there is no
+        // turn-tail copy to appear a second time.
+        try {
+          ctx.slots.inject(SLOT, () => ctx.slots.register(
+            { name: SLOT, key: 'artifact', locale: NS },
+            ArtifactRow,
+          ));
+        } catch (error) {
+          console.error('[dsh-artifact] tool.call.toolview unavailable:', error);
+        }
       },
     };
   },

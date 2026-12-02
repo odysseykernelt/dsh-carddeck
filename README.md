@@ -7,8 +7,11 @@ Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可�
 - 宿主半部注册一个工具 `artifact`，参数就是协议（blocks 数组）。`tool/call`
   事件把完整参数持久化进 session 日志，天然可 replay：刷新页面、新开会话、
   fork 之后卡片都还在。
-- 客户端半部用 `tool.call.toolview` slot 渲染 `artifact` 这一行，从
-  `block.call.argsRaw` 读回完整参数。本地 React 状态做闪卡交互，**零网络请求**。
+- 客户端半部把卡片渲染在工具调用所在的位置（`tool.call.toolview`），所以正文和
+  卡片可以交织：文字 → 卡片 → 文字。只在调用结果落地后渲染一次，不做过程占位
+  或二次副本。
+- 入场是弹簧式缩放淡入，内容按 block 渐进展开；`prefers-reduced-motion`
+  下直接全量显示。本地 React 状态做闪卡交互，**零网络请求**。
 - 工具 result 只回一句人类可读文本；blocks 不进 result。
 
 ## 文件
@@ -17,7 +20,7 @@ Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可�
 |---|---|
 | `index.js` | 宿主半部：`defineTool` 注册 `artifact` 工具，execute 只校验、无状态 |
 | `artifact-schema.js` | 纯函数校验 + 限制常量，零依赖，Node/浏览器通用 |
-| `artifact-schema.test.js` | node:test 单测（7 例），`node --test artifact-schema.test.js` |
+| `artifact-schema.test.js` | node:test 单测（7 例），`node artifact-schema.test.js` |
 | `client.js` | 客户端半部，手写 bundle（无构建），只用 createElement/useState/useEffect |
 | `cordis.patch.yml` | bundle patch：`- insert: dsh-artifact` 一行 |
 | `locale/zh.json` `locale/en.json` | 插件页文案（slot 内文案在 client.js 的 DICTS） |
