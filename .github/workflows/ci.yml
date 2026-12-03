@@ -20,3 +20,5 @@ jobs:
           node --check artifact-schema.js
       - name: Schema tests
         run: node artifact-schema.test.js
+      - name: Fence parsing tests
+        run: node test/fence-parse.test.js

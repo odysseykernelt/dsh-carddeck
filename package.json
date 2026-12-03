@@ -4,7 +4,7 @@
   "private": false,
   "type": "module",
   "license": "MIT",
-  "description": "Artifact rows for DeepSeek Harness: documents, tables, charts and flip-card decks rendered from tool arguments and persisted in the session log.",
+  "description": "Interactive card blocks for DeepSeek Harness: documents, tables, charts, mindmaps, checklists, option pickers and flashcards rendered from ```card fences in the assistant reply, validated before render and persisted with the message.",
   "keywords": [
     "dsh",
     "deepseek-harness",
@@ -29,7 +29,7 @@
     "icon.svg"
   ],
   "scripts": {
-    "test": "node artifact-schema.test.js"
+    "test": "node artifact-schema.test.js && node test/fence-parse.test.js"
   },
   "dsh": {
     "bundle": {
@@ -38,9 +38,6 @@
     "client": {
       "platform": "web"
     }
-  },
-  "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "*"
   },
   "repository": {
     "type": "git",
