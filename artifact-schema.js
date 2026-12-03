@@ -1,9 +1,16 @@
 // dsh-carddeck — shared schema / limits / validation.
 //
 // Pure ESM, zero dependencies, runnable in Node and the browser.
-// validateArtifact() is a pure function: it never mutates `args`; when a
+// validateCardFence() is the single validation entry for the ```card fence
+// protocol: it validates the JSON object found inside a card fence (or the
+// bare array-of-blocks shorthand) and never mutates its input. When a
 // truncation rule applies (table rows, chart points) it returns a normalized
-// `blocks` copy the host uses instead of the raw payload.
+// `value.blocks` copy the renderer uses instead of the raw payload.
+//
+// The old tool-call protocol (action / artifactId / baseRevision) is gone;
+// nothing in this file requires it. client.js carries a guarded inline copy
+// of the limits + gate because the browser bundle cannot import this module;
+// test/fence-parse.test.js compares both LIMITS tables so they cannot drift.
 
 export const LIMITS = {
   maxBlocks: 120,
@@ -26,11 +33,15 @@ export const LIMITS = {
   maxImages: 6,
   maxSvgElements: 80,
   maxSvgText: 200,
+  // Soft streaming budget taught in the USAGE guide: over it the fence still
+  // renders, but long single fences risk truncation mid-stream. Warn, never
+  // reject — the hard caps above are the enforceable ceiling.
+  fenceSoftChars: 3800,
+  fenceSoftBlocks: 8,
 }
 
 export const BLOCKS = ['heading', 'text', 'list', 'callout', 'code', 'stat', 'table', 'chart', 'flashcards', 'mindmap', 'checklist', 'options', 'image', 'svg', 'divider']
 
-const ACTIONS = ['render', 'update']
 const KINDS = ['document', 'flashcards', 'dashboard']
 const CALLOUT_TONES = ['info', 'success', 'warning', 'danger']
 const CHART_KINDS = ['bar', 'line']
@@ -451,57 +462,66 @@ function normalizeBlock(b, warnings, index) {
   return b
 }
 
-export function validateArtifact(args) {
+// The card fence protocol: the JSON object inside a ```card fence. `blocks`
+// is the only required field; `kind` and `title` default leniently because
+// the fence renderer and the USAGE guide already allow omitting them. The
+// result is `{ ok: true, value, warnings }` with a normalized value, or
+// `{ ok: false, code, message, warnings }` where `message` carries the
+// locatable field path (the project's existing error convention).
+export function validateCardFence(input) {
   const warnings = []
-  if (!args || typeof args !== 'object' || Array.isArray(args)) {
-    return fail('ARTIFACT_BAD_PROP', 'artifact arguments must be an object')
+  // Tolerate the bare-array shorthand the renderer already accepts.
+  const src = Array.isArray(input) ? { blocks: input } : input
+  if (!src || typeof src !== 'object' || Array.isArray(src)) {
+    return fail('ARTIFACT_BAD_PROP', 'card fence content must be a JSON object or an array of blocks')
   }
 
-  // 1. action / kind whitelist
-  if (!ACTIONS.includes(args.action)) {
-    return fail('ARTIFACT_BAD_PROP', `action must be one of ${ACTIONS.join('|')}`, `got ${JSON.stringify(args.action)}`)
+  let kind = 'document'
+  if (src.kind !== undefined) {
+    if (!KINDS.includes(src.kind)) {
+      return fail('ARTIFACT_BAD_PROP', `kind must be one of ${KINDS.join('|')}`, `got ${JSON.stringify(src.kind)}`)
+    }
+    kind = src.kind
   }
-  if (!KINDS.includes(args.kind)) {
-    return fail('ARTIFACT_BAD_PROP', `kind must be one of ${KINDS.join('|')}`, `got ${JSON.stringify(args.kind)}`)
+  let title = ''
+  if (src.title !== undefined) {
+    if (!isStr(src.title)) return fail('ARTIFACT_BAD_PROP', 'title must be a string')
+    if (src.title.length > LIMITS.maxField) return fail('ARTIFACT_TOO_LARGE', `title exceeds ${LIMITS.maxField} chars`)
+    title = src.title
   }
-  if (args.action === 'update' && !isStr(args.artifactId)) {
-    return fail('ARTIFACT_BAD_PROP', 'artifactId is required for action=update')
-  }
-  if (!isStr(args.title) || args.title.length === 0) {
-    return fail('ARTIFACT_BAD_PROP', 'title is required')
-  }
-  if (args.title.length > LIMITS.maxField) {
-    return fail('ARTIFACT_TOO_LARGE', `title exceeds ${LIMITS.maxField} chars`)
-  }
-  if (args.v !== undefined && args.v !== 1) {
-    // Client degrades the whole card; host accepts and notes it.
-    warnings.push(`unknown artifact version v=${String(args.v)}, client will degrade`)
-  }
-  if (!Array.isArray(args.blocks)) {
+  if (!Array.isArray(src.blocks)) {
     return fail('ARTIFACT_BAD_PROP', 'blocks must be an array')
   }
 
-  // 2. serialized size (UTF-8, after JSON.stringify)
-  const bytes = utf8Length(JSON.stringify(args))
+  // Hard gates first, cheap before deep: size, count, depth.
+  const bytes = utf8Length(JSON.stringify(src.blocks))
   if (bytes > LIMITS.maxBytes) {
-    return fail('ARTIFACT_TOO_LARGE', `artifact is ${bytes} bytes, limit ${LIMITS.maxBytes}`, 'split the content into multiple artifact calls')
+    return fail('ARTIFACT_TOO_LARGE', `card blocks are ${bytes} bytes, limit ${LIMITS.maxBytes}`, 'split the content into multiple card fences')
   }
-
-  // 3. block count and nesting depth
-  if (args.blocks.length > LIMITS.maxBlocks) {
-    return fail('ARTIFACT_TOO_MANY_BLOCKS', `blocks=${args.blocks.length} exceeds ${LIMITS.maxBlocks}`)
+  if (src.blocks.length > LIMITS.maxBlocks) {
+    return fail('ARTIFACT_TOO_MANY_BLOCKS', `blocks=${src.blocks.length} exceeds ${LIMITS.maxBlocks}`)
   }
-  const depth = blocksDepth(args.blocks)
+  const depth = blocksDepth(src.blocks)
   if (depth > LIMITS.maxDepth) {
     return fail('ARTIFACT_BAD_PROP', `nesting depth ${depth} exceeds ${LIMITS.maxDepth}`)
   }
 
-  // 4. per-block props, then normalize truncations
-  for (let i = 0; i < args.blocks.length; i++) {
-    const res = validateBlock(args.blocks[i], i, warnings)
+  // Per-block validation (unknown types degrade with a warning, everything
+  // else fails closed), then apply truncation normalizations.
+  for (let i = 0; i < src.blocks.length; i++) {
+    const res = validateBlock(src.blocks[i], i, warnings)
     if (!res.ok) return res
   }
-  const blocks = args.blocks.map((b, i) => normalizeBlock(b, warnings, i))
+  const blocks = src.blocks.map((b, i) => normalizeBlock(b, warnings, i))
 
-  return { ok: true, blocks, warnings }
+  // Soft streaming budget from the USAGE guide: warn, never reject.
+  const chars = JSON.stringify({ kind, title, blocks }).length
+  if (chars > LIMITS.fenceSoftChars) {
+    warnings.push(`fence body is ${chars} chars, over the ${LIMITS.fenceSoftChars}-char streaming budget; consider splitting into multiple fences`)
+  }
+  if (blocks.length > LIMITS.fenceSoftBlocks) {
+    warnings.push(`fence has ${blocks.length} blocks, over the ${LIMITS.fenceSoftBlocks}-block guidance; a shorter fence streams more reliably`)
+  }
+
+  return { ok: true, value: { kind, title, blocks }, warnings }
 }
