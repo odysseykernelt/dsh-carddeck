@@ -124,10 +124,9 @@
     return stream.scrollTop + (r.top - s.top);
   }
 
-  function click(selector, index) {
-    const nodes = document.querySelectorAll(selector);
-    const el = nodes[index || 0];
-    if (el) el.click();
+  function offsetOf(selector) {
+    const el = document.querySelector(selector);
+    return el ? offsetInStream(el) : 0;
   }
 
   const T0 = 650;
@@ -141,24 +140,38 @@
     mount(slotB, cardB);
   });
 
-  // Walk the reply the way a reader would: card A, then scroll to card B,
-  // flip a flashcard, tick the checklist, pick an option, end on the figures.
+  // Walk the reply the way a reader would: card A, then card B top to
+  // bottom. The three pointer interactions (flip the flashcard, tick the
+  // checklist, pick an option) are requested here via window.__ASK__ and
+  // executed as trusted mouse clicks by capture.mjs — which also asserts
+  // that each click actually changed the UI state.
   at(1700, function () {
     scrollToTarget(260, 420);
   });
-  at(2200, function () {
-    scrollToTarget(offsetInStream(slotB) - 16, 720);
+  at(2300, function () {
+    scrollToTarget(offsetOf('.dsa-chart') - 16, 700);
   });
-
-  // Pointer interactions (flip the flashcard, tick the checklist, pick an
-  // option) are driven as trusted mouse clicks by capture.mjs, not from here.
-  at(3700, function () {
-    scrollToTarget(offsetInStream(slotB) + 491, 760);
+  at(3100, function () {
+    scrollToTarget(offsetOf('.dsa-flash') - 140, 700);
   });
-
+  at(3400, function () {
+    window.__ASK__ = 'flash';
+  });
+  at(4400, function () {
+    scrollToTarget(offsetOf('.dsa-check-group') - 140, 700);
+  });
+  at(4700, function () {
+    window.__ASK__ = 'check';
+  });
+  at(5800, function () {
+    scrollToTarget(offsetOf('.dsa-opt-grid') - 140, 700);
+  });
   at(6100, function () {
+    window.__ASK__ = 'option';
+  });
+  at(7000, function () {
     scrollToTarget(stream.scrollHeight, 760);
   });
 
-  window.__PREVIEW_DONE_AT__ = T0 + 7100;
+  window.__PREVIEW_DONE_AT__ = T0 + 7800;
 })();

@@ -140,7 +140,12 @@ async function main() {
     const target = await waitForTarget(15000);
     const ws = await connect(target.webSocketDebuggerUrl);
     const svgBody = readFileSync(path.join(here, '../../docs/sample-image.svg')).toString('base64');
+    const pageErrors = [];
     const cdp = rpc(ws, (msg) => {
+      if (msg.method === 'Runtime.exceptionThrown') {
+        const d = msg.params.exceptionDetails;
+        pageErrors.push((d.exception && d.exception.description) || d.text || 'unknown page error');
+      }
       if (msg.method !== 'Fetch.requestPaused') return;
       const { requestId, request } = msg.params;
       const reply = /sample-image\.svg/.test(request.url)
@@ -196,18 +201,24 @@ async function main() {
     };
 
     // The page sets window.__ASK__ at timeline marks; answer with a real mouse
-    // click at the element's centre so React sees a trusted event.
+    // click at the element's centre so React sees a trusted event. Every
+    // interaction is verified afterwards: a click that does not change the
+    // UI state is a recording failure, not a cosmetic miss.
     const CLICK_TARGETS = {
       flash: ['.dsa-flash', 0, 0],
-      check: ['.dsa-check-item', 2, 14],
       option: ['.dsa-opt-card', 1, 0],
     };
+    const interactions = { flash: false, check: false, option: false };
     async function answerAsk() {
       const ask = await evaluate('window.__ASK__ || ""');
       if (!ask) return;
       await evaluate('window.__ASK__ = ""');
       const spec = CLICK_TARGETS[ask];
-      if (!spec) return;
+      if (!spec) {
+        interactions[ask] = false;
+        console.error('interaction ' + ask + ': no click target registered');
+        return;
+      }
       if (ask === 'check') {
         // Tick every unchecked item; verify after each click and retry once if
         // a click was swallowed mid-scroll.
@@ -228,6 +239,9 @@ async function main() {
           }
           await sleep(220);
         }
+        const left = Number(await evaluate(`document.querySelectorAll('.dsa-check-item input:not(:checked)').length`) || 0);
+        interactions.check = left === 0;
+        console.log('interaction check -> ' + (interactions.check ? 'all ticked' : left + ' still unchecked'));
         return;
       }
       const sel = spec[0], idx = spec[1], dx = spec[2];
@@ -237,12 +251,26 @@ async function main() {
         const r = el.getBoundingClientRect();
         return JSON.stringify({ x: Math.round(r.left + ${dx} + (${dx} ? 0 : r.width / 2)), y: Math.round(r.top + r.height / 2) });
       })()`);
-      if (!pos) return;
+      if (!pos) {
+        interactions[ask] = false;
+        console.error('interaction ' + ask + ': target ' + sel + '[' + idx + '] not found');
+        return;
+      }
       const { x, y } = JSON.parse(pos);
       const hit = await evaluate(`(() => { const e = document.elementFromPoint(${x}, ${y}); return e ? e.tagName + '.' + e.className + ' | ' + (e.textContent || '').slice(0, 40) : 'none'; })()`);
       console.log('click ' + ask + ' @' + x + ',' + y + ' -> ' + hit);
       for (const type of ['mousePressed', 'mouseReleased']) {
         await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      }
+      await sleep(260);
+      if (ask === 'flash') {
+        // the flipped card renders the answer side with aria-pressed=true
+        interactions.flash = (await evaluate(`document.querySelector('.dsa-flash[aria-pressed="true"]') !== null`)) === true;
+        console.log('interaction flash -> ' + (interactions.flash ? 'flipped (answer side visible)' : 'did not flip'));
+      }
+      if (ask === 'option') {
+        interactions.option = Number(await evaluate(`document.querySelectorAll('.dsa-opt-card[data-selected="true"]').length`) || 0) > 0;
+        console.log('interaction option -> ' + (interactions.option ? 'selected state visible' : 'no selection'));
       }
     }
 
@@ -264,6 +292,23 @@ async function main() {
       if (wait > 0) await sleep(wait);
     }
     console.log(JSON.stringify({ frames: i, ms: Date.now() - start, interval, lastStamp: stamps[stamps.length - 1] }));
+
+    // End-of-capture smoke checks: the recording is only valid if both cards
+    // mounted, every interaction actually happened, and the page stayed clean.
+    const cardsMounted = Number(await evaluate(`document.querySelectorAll('.dsa-row').length`) || 0);
+    const checks = {
+      cardsMounted: cardsMounted >= 2,
+      flash: interactions.flash === true,
+      check: interactions.check === true,
+      option: interactions.option === true,
+      noPageErrors: pageErrors.length === 0,
+    };
+    const failed = Object.entries(checks).filter(([, v]) => !v);
+    console.log(JSON.stringify({ cardsMounted, interactions, checks, pageErrors: pageErrors.slice(0, 5) }));
+    if (failed.length) {
+      console.error('SMOKE FAIL: ' + failed.map(([k]) => k).join(', '));
+      process.exitCode = 1;
+    }
     ws.close();
     if (child) child.kill();
   } finally {
