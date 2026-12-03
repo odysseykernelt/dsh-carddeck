@@ -61,7 +61,10 @@ const SVG_KEYS = {
   text: ['x', 'y', 'text', 'fill'],
 }
 const SVG_COORD_LIMIT = 10000
-const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/
+// Standard CSS hex lengths only: #RGB and #RRGGBB. Anything else (#abcd,
+// #abcde, 8-digit alpha) is rejected so both validators and the browser
+// agree on what a color is.
+const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
 
 function fail(code, message, hint) {
   // Every field must be lossless JSON: an `undefined` value would make the
@@ -443,8 +446,16 @@ function validateSvg(b, at) {
         return fail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a finite number within ±${SVG_COORD_LIMIT}`)
       }
     }
-    if ((el.type === 'rect' || el.type === 'circle') && (el.width === 0 || el.height === 0 || el.r === 0)) {
-      return fail('ARTIFACT_BAD_PROP', `${eat} dimensions must be > 0`)
+    // Geometry must be real: non-positive (zero or negative) extents have no
+    // SVG meaning and would render unpredictably.
+    if (el.type === 'rect') {
+      if ((el.width !== undefined && !(el.width > 0)) || (el.height !== undefined && !(el.height > 0))) {
+        return fail('ARTIFACT_BAD_PROP', `${eat} width/height must be > 0`)
+      }
+      if (el.rx !== undefined && el.rx < 0) return fail('ARTIFACT_BAD_PROP', `${eat}.rx must be >= 0`)
+    }
+    if (el.type === 'circle' && el.r !== undefined && !(el.r > 0)) {
+      return fail('ARTIFACT_BAD_PROP', `${eat}.r must be > 0`)
     }
   }
   return { ok: true }

@@ -300,6 +300,32 @@ test('svg: primitives pass; unknown kind / overrun coords / bad color / script-i
   assert.equal(validateCardFence(base({ blocks: [badViewBox] })).code, 'ARTIFACT_BAD_PROP')
 })
 
+test('svg geometry and colors: negative dims / rx / non-standard hex reject', () => {
+  const mk = (elements, viewBox) => base({ blocks: [{ type: 'svg', title: 'g', viewBox: viewBox ?? [0, 0, 480, 240], elements }] })
+
+  // negative and zero extents reject (rect)
+  for (const w of [0, -10]) {
+    assert.match(validateCardFence(mk([{ type: 'rect', x: 0, y: 0, width: w, height: 10 }])).message, /width\/height must be > 0/)
+    assert.match(validateCardFence(mk([{ type: 'rect', x: 0, y: 0, width: 10, height: w }])).message, /width\/height must be > 0/)
+  }
+  // negative and zero radius rejects (circle)
+  for (const r of [0, -5]) {
+    assert.match(validateCardFence(mk([{ type: 'circle', cx: 10, cy: 10, r }])).message, /r must be > 0/)
+  }
+  // negative rx rejects; rx 0 is fine
+  assert.match(validateCardFence(mk([{ type: 'rect', x: 0, y: 0, width: 10, height: 10, rx: -1 }])).message, /rx must be >= 0/)
+  assert.equal(validateCardFence(mk([{ type: 'rect', x: 0, y: 0, width: 10, height: 10, rx: 0 }])).ok, true)
+
+  // hex whitelist: #RGB and #RRGGBB pass; 1/2/4/5/7/8 digit forms reject
+  assert.equal(validateCardFence(mk([{ type: 'rect', x: 0, y: 0, width: 5, height: 5, fill: '#f80' }])).ok, true)
+  assert.equal(validateCardFence(mk([{ type: 'rect', x: 0, y: 0, width: 5, height: 5, fill: '#ff8800' }])).ok, true)
+  for (const bad of ['#f', '#ff', '#ff88', '#ff880', '#ff88000', '#ff8800ff']) {
+    const r = validateCardFence(mk([{ type: 'rect', x: 0, y: 0, width: 5, height: 5, fill: bad }]))
+    assert.equal(r.ok, false, `expected reject for ${bad}`)
+    assert.match(r.message, /semantic color/)
+  }
+})
+
 test('image: https + alt pass; http/data urls / missing alt / count / long attribution reject', () => {
   const ok = {
     type: 'image', title: '参考', layout: 'grid',

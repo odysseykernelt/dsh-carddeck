@@ -314,7 +314,7 @@ window.__ModuleLoader__.load({
       text: ['x', 'y', 'text', 'fill'],
     };
     const FENCE_SVG_COORD_LIMIT = 10000;
-    const FENCE_HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+    const FENCE_HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
     function fenceFail(code, message, hint) {
       const out = { ok: false, code, message, warnings: [] };
@@ -683,8 +683,14 @@ window.__ModuleLoader__.load({
             return fenceFail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a finite number within ±${FENCE_SVG_COORD_LIMIT}`);
           }
         }
-        if ((el.type === 'rect' || el.type === 'circle') && (el.width === 0 || el.height === 0 || el.r === 0)) {
-          return fenceFail('ARTIFACT_BAD_PROP', `${eat} dimensions must be > 0`);
+        if (el.type === 'rect') {
+          if ((el.width !== undefined && !(el.width > 0)) || (el.height !== undefined && !(el.height > 0))) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${eat} width/height must be > 0`);
+          }
+          if (el.rx !== undefined && el.rx < 0) return fenceFail('ARTIFACT_BAD_PROP', `${eat}.rx must be >= 0`);
+        }
+        if (el.type === 'circle' && el.r !== undefined && !(el.r > 0)) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${eat}.r must be > 0`);
         }
       }
       return { ok: true };
@@ -1282,7 +1288,7 @@ window.__ModuleLoader__.load({
     function svgColor(value, fallback) {
       if (typeof value !== 'string') return fallback;
       if (SVG_COLOR_MAP[value]) return SVG_COLOR_MAP[value];
-      if (/^#[0-9a-fA-F]{3,8}$/.test(value)) return value;
+      if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value)) return value;
       return fallback;
     }
 
