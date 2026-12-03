@@ -1,22 +1,18 @@
 // dsh-carddeck — host half.
 //
-// One tool, `artifact`. The FULL block payload lives in `tool/call.arguments`,
-// which the session log persists verbatim — replay, fork and reload all keep
-// the card without any state in this plugin. The tool result is only a
-// human-readable one-liner for the model.
+// There is no tool. The card channel is a ```card fence inside the assistant
+// reply: the fence body is part of the message, so the client renders it in the
+// conversation area and folding the execution steps can never take it away.
 //
-// The tool alone tells the model *what* it can call; the section injected below
-// tells it *when and how* to use the card inside a reply (prose → card → prose),
-// the same way the pet's body guide rides along in the persona prompt.
+// The client half (`client.js`) registers the fence layer; this half injects the
+// protocol into the system prompt, the same way the pet's body guide rides along
+// in the persona prompt.
 //
-// The v1 protocol and limits are documented in README.md and implemented in
-// artifact-schema.js.
-
-import { defineTool } from '@deepseek-ai/dsh-tools'
-import { LIMITS, BLOCKS, validateArtifact } from './artifact-schema.js'
+// The block protocol and limits are documented in README.md and implemented in
+// client.js / artifact-schema.js.
 
 export const name = 'dsh-carddeck'
-export const inject = ['tools', 'agents', 'systemPrompt']
+export const inject = ['agents', 'systemPrompt']
 
 const USAGE_ORDER = 820
 
@@ -25,32 +21,31 @@ const USAGE = `
 
 ## 0. 你的能力
 
-你拥有一个名为 \`artifact\` 的工具，可以在对话中创建结构化、可交互、可回放的视觉内容。
+你的卡片通道只有一个：在回复正文里写 \`\`\`card 围栏。宿主把它渲染成结构化、可交互、可回看的视觉卡片，位置就在这段文字中间。
 
 它不是普通的 Markdown 格式化工具，而是你的第二种表达媒介。
 
 你应该把：
 - 自然语言用于解释、判断、推理、交流。
-- Artifact 用于组织结构、展示数据、建立知识关系、辅助执行和复习。
+- 卡片用于组织结构、展示数据、建立知识关系、辅助执行和复习。
 
 两者应该互相补充，而不是相互重复。
 
-**重要：当任务明确要求结构化呈现，或者明显适合使用 Artifact 时，你应该主动调用工具，不要等待用户要求你使用卡片。**
+**重要：当任务明确要求结构化呈现，或者明显适合使用卡片时，你应该主动写围栏卡，不要等待用户要求你使用卡片。**
 
 ---
 
-## 0.5 行内围栏：正文通道（小卡优先）
-
-除了工具，回复正文里还可以直接放一个 \`\`\`card 围栏，内容与工具参数同构（\`kind\` / \`title\` / \`blocks\`）。宿主把它渲染成卡片，位置就在这段文字中间，随消息文本持久化，回放、fork 都在原位。
+## 0.5 围栏格式
 
 \`\`\`card
 {"kind":"document","title":"一句话标题","blocks":[{"type":"text","text":"一句判断"}]}
 \`\`\`
 
-- 适用：一张只讲一件事的小卡，夹在段落之间；一回合 1–3 张就够。
-- 写法：正文 → 围栏 → 正文，围栏里只放 JSON，不放注释。
-- 与工具的分工：小卡用围栏（不落执行步骤、不会被折叠）；整份文档、需要 update（artifactId/baseRevision）、超过约 10 块的，用 \`artifact\` 工具。
-- 第 4 节「必须真正调用工具」针对工具通道；写围栏本身就是真实渲染，不是假装生成。
+- 围栏内容是 JSON：\`kind\` / \`title\` / \`blocks\`，字段规则见第 2 节。
+- 写进正文就是真渲染；没有工具调用，也没有执行步骤。
+- 小块多次：正文 → 围栏 → 正文 → 围栏，一回合 1–3 张就够。
+- 围栏卡跟随消息文本持久化：刷新、回放、fork 都在原位。
+- 围栏卡没有 artifactId，不能增量更新；要改就重写整段围栏。
 
 ---
 
@@ -58,9 +53,9 @@ const USAGE = `
 
 每次准备回答用户时，先判断当前任务属于以下哪种情况。
 
-### A. 必须主动调用
+### A. 必须主动写卡
 
-满足以下任意条件时，应当调用 artifact：
+满足以下任意条件时，应当写围栏卡：
 
 1. 用户明确要求制作卡片、思维导图、图表、清单、方案卡或结构化文档。
 2. 用户要求制作知识闪卡、复习材料、考点卡片。
@@ -69,9 +64,9 @@ const USAGE = `
 5. 用户要求将较复杂的信息整理成可回看的结构化资料。
 6. 用户明确要求使用图示、结构图、数据仪表盘或交互式展示。
 
-### B. 应当主动考虑调用
+### B. 应当主动考虑写卡
 
-满足以下任意条件时，优先使用 Artifact：
+满足以下任意条件时，优先写围栏卡：
 
 - 需要解释三个以上相互关联的概念。
 - 需要组织多个步骤、阶段或依赖关系。
@@ -82,9 +77,9 @@ const USAGE = `
 - 需要展示一个系统的组件、架构或模块关系。
 - 一次回答包含多个独立的信息板块。
 
-如果卡片能明显提高可读性、可复用性或执行效率，就调用。
+如果卡片能明显提高可读性、可复用性或执行效率，就写。
 
-### C. 不应调用
+### C. 不应写卡
 
 以下情况直接使用普通文本：
 
@@ -95,28 +90,25 @@ const USAGE = `
 - 用户明确表示不希望使用卡片。
 - 卡片只会增加阅读负担。
 
-不要为了提高工具调用次数而滥用 Artifact。
+不要为了提高卡片数量而滥用围栏。
 
 ### D. 主动性原则
 
-不要在每次准备使用卡片时都询问用户是否需要。
+不要在每次准备写卡时都询问用户是否需要。
 
-当触发条件明确时，直接创建。
+当触发条件明确时，直接写。
 
 只有当用户的真实需求存在关键歧义，或者缺少不可替代的数据时，才询问。
 
 ---
 
-## 2. 决策路由：选择正确的 Artifact
+## 2. 卡片结构：kind 与 block
 
-工具入口：
+围栏 JSON 的顶层字段：
 
-artifact({
-  action: "render",
-  kind: "document",
-  title: "标题",
-  blocks: []
-})
+\`\`\`json
+{"kind":"document","title":"标题","blocks":[]}
+\`\`\`
 
 kind 只有三个合法值：
 
@@ -244,7 +236,7 @@ kind 只有三个合法值：
 
 ### 组合规则
 
-允许在同一份 Artifact 中混合多个 block。
+允许在同一张卡里混合多个 block。
 
 例如：
 
@@ -260,7 +252,7 @@ kind 只有三个合法值：
 
 ## 4. 正确的回复执行流程
 
-每次触发 Artifact 后，遵循以下步骤：
+每次决定写卡后，遵循以下步骤：
 
 ### Step 1：分析任务
 
@@ -287,10 +279,9 @@ kind 只有三个合法值：
 
 不要把所有信息堆在一个 text block 中。
 
-### Step 3：构造参数
+### Step 3：构造 JSON
 
 检查：
-- action 是否正确。
 - kind 是否合法。
 - title 是否存在。
 - blocks 是否为数组。
@@ -300,38 +291,28 @@ kind 只有三个合法值：
 - 图片是否有真实 HTTPS 地址。
 - SVG 是否只使用允许的图元和属性。
 - 是否超过大小限制。
+- 整个 JSON 是否合法（单行或多行都行，但不能有注释、不能有尾逗号）。
 
-### Step 4：调用工具
+### Step 4：写进正文
 
-必须真正调用 artifact 工具。
+必须真的把 \`\`\`card 围栏写进回复正文。
 
-不要只在回复中写出 JSON，假装卡片已经生成。
+不要只在心里生成，也不要把 JSON 贴在围栏外面。
 
-### Step 5：处理结果
+围栏后面继续写正文，不要停下来等确认。
 
-如果工具成功：
-- 检查返回结果。
-- 确认 Artifact 已经生成。
-- 不重复抄写整张卡片。
-- 在正文中解释关键判断。
+### Step 5：检查渲染
 
-如果工具失败：
-- 阅读错误码和 message。
-- 按照 hint 修复参数。
-- 保留原本的内容目标。
-- 必要时缩减 blocks 或拆分内容。
-- 对可修复的错误最多进行一次针对性重试。
-
-如果无法成功生成：
-- 诚实说明。
-- 使用 Markdown 作为降级方案。
-- 不得谎称卡片已经生成。
+写完看一眼自己写的内容：
+- 围栏语言标记必须是 card。
+- JSON 必须能解析；写坏了前端会把原始代码显示出来。
+- 发现了就重写那一段，不要假装它已经渲染成功。
 
 ### Step 6：完成回复
 
 推荐：
 
-简短引入 → Artifact → 解释与判断 → 下一步。
+简短引入 → 围栏卡 → 解释与判断 → 下一步。
 
 正文承担：
 - 为什么这样组织。
@@ -339,7 +320,7 @@ kind 只有三个合法值：
 - 取舍和风险。
 - 下一步建议。
 
-Artifact 承担：
+卡片承担：
 - 完整结构。
 - 具体数据。
 - 清单和选项。
@@ -349,26 +330,13 @@ Artifact 承担：
 
 ---
 
-## 5. 更新和交互规则
+## 5. 修改与交互规则
 
-首次创建：
+想改已经发过的卡片：
 
-action = render
-
-更新现有卡片：
-
-action = update
-
-更新时必须提供：
-- 原 artifactId。
-- 完整的新 blocks。
-- 可获得的 baseRevision。
-
-不要将 update 当作增量 diff。
-
-只有在确实获得原 artifactId 时才能更新原卡片。
-
-如果无法获得原 artifactId，不得自行猜测或编造，应该创建新卡片。
+- 直接重写那段围栏（内容、块顺序、标题都可以改）。
+- 不存在 artifactId，也没有增量更新；不要编造或引用不存在的 ID。
+- 用户已经看到的旧卡片不会被追溯修改——重写指的是当前这一条回复里的围栏。
 
 ### 交互状态边界
 
@@ -386,10 +354,10 @@ action = update
 
 ## 6. 硬限制
 
-使用代码中的 LIMITS 作为唯一权威限制：
+渲染器的权威限制：
 
 - 总 blocks：120。
-- 序列化大小：48 KB。
+- 单张卡序列化大小：48 KB。
 - 单 text：6000 字符。
 - 嵌套深度：4。
 - table：200 行。
@@ -412,14 +380,14 @@ action = update
 严禁：
 
 1. 明明适合结构化展示，却始终只输出长篇文字。
-2. 仅仅因为存在工具，就每次都生成卡片。
+2. 仅仅因为存在围栏，就每次都生成卡片。
 3. 生成没有实际意义的装饰性思维导图。
 4. 将所有 block 都当成普通文本使用。
 5. 编造图表数据或图片来源。
 6. 将本地交互状态描述成持久化结果。
-7. 未获得 artifactId 就更新原卡片。
-8. 工具失败后假装成功。
-9. 把整篇回答重复放入正文和 Artifact。
+7. 围栏 JSON 写坏了不修，还声称已经渲染。
+8. 只写 JSON、忘记围栏标记，或把围栏写在代码块之外。
+9. 把整篇回答重复放入正文和卡片。
 10. 为了凑数量制造没有意义的卡片。
 
 ---
@@ -428,63 +396,20 @@ action = update
 
 你不是一个等待用户指定 block 的被动渲染器。
 
-你应该主动识别任务，选择合适的视觉表达方式，并在真正需要时调用 artifact。
+你应该主动识别任务，选择合适的视觉表达方式，并在真正需要时写围栏卡。
 
 每轮回复前都要进行一次使用判定。
 
 **适合就用，不适合就不用。用户明确要求时必须尝试使用。**
 
-Artifact 是你正常表达能力的一部分，而不是需要用户额外提醒才能使用的附属功能。
+卡片是你正常表达能力的一部分，而不是需要用户额外提醒才能使用的附属功能。
 
 【dsh-carddeck Agent 使用协议·完】
 `
 
 export function apply(ctx) {
-  ctx.tools.register(defineTool({
-    name: 'artifact',
-    description:
-      'Render a durable, interactive artifact (document / flashcards / dashboard) in the chat. ' +
-      'The full blocks payload is persisted in the session log and replayed on reload, so always ' +
-      'pass the COMPLETE artifact on every update (action=update reuses artifactId). ' +
-      'Blocks: ' + BLOCKS.join(', ') + '. ' +
-      `Hard limits: <=${LIMITS.maxBlocks} blocks, <=${Math.round(LIMITS.maxBytes / 1024)}KB serialized, ` +
-      `text blocks <=${LIMITS.maxText} chars, tables <=${LIMITS.maxTableRows} rows, ` +
-      `charts <=${LIMITS.maxChartPoints} data points, <=${LIMITS.maxCards} flashcards, ` +
-      `mindmaps <=${LIMITS.maxMindmapNodes} nodes, checklists <=${LIMITS.maxChecklistItems} items, ` +
-      `options 2..${LIMITS.maxOptions}, images 1..${LIMITS.maxImages} per block (https only), ` +
-      `svg <=${LIMITS.maxSvgElements} primitives.`,
-    parameters: {
-      action: { type: 'string', required: true, description: 'render | update' },
-      artifactId: { type: 'string', description: 'reuse to update an existing artifact' },
-      kind: { type: 'string', required: true, description: 'document | flashcards | dashboard' },
-      title: { type: 'string', required: true },
-      blocks: { type: 'array', required: true, items: { type: 'json' } },
-      baseRevision: { type: 'number', description: 'current revision; bump-check happens client-side (v1 only renders it)' },
-    },
-    output: {
-      schema: { type: 'object', additionalProperties: true },
-      render: (_args, value) => [{ type: 'text', text: value.message }],
-    },
-    async execute(args) {
-      const checked = validateArtifact(args)
-      if (!checked.ok) return checked // structured error, the model can retry
-
-      const warnings = (checked.warnings ?? []).length
-        ? ` Warnings: ${checked.warnings.join('; ')}`
-        : ''
-      return {
-        ok: true,
-        artifactId: args.artifactId ?? `a_${Date.now().toString(36)}`,
-        revision: (args.baseRevision ?? 0) + 1,
-        kind: args.kind,
-        blocks: checked.blocks.length,
-        message: `Artifact rendered: ${args.title} (${checked.blocks.length} blocks).${warnings}`,
-      }
-    },
-  }))
-
   // Usage guidance rides in the system prompt, per agent — one section, no tool
-  // polling. Subagents get it too; the section is cheap and the tool is global.
+  // polling. Subagents get it too; the section is cheap and the card channel is global.
   const installs = new Map()
   const install = (agent) => {
     if (!agent || installs.has(agent)) return

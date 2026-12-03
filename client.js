@@ -1,11 +1,12 @@
 /**
  * dsh-carddeck — browser half.
  *
- * Renders one `artifact` tool call as an interactive card. The full block
- * payload is read from `tool/call.arguments` (persisted by the session log,
- * so reload / replay / fork all keep the card). Flashcard state is local
- * React state only: flip / prev / next / shuffle / mastered send ZERO
- * requests (verify in the network panel).
+ * Turns a ```card fence inside the reply text into an interactive card. The
+ * fence body is part of the assistant message, so the card lives in the
+ * conversation area (prose above and below) and survives reload / replay /
+ * fork — nothing sits in the execution steps to be folded away. Flashcard
+ * state is local React state only: flip / prev / next / shuffle / mastered
+ * send ZERO requests (verify in the network panel).
  *
  * Hook budget: the browser React surface exposes ONLY createElement, useState
  * and useEffect. useRef / useCallback / useMemo throw during render and the
@@ -20,7 +21,6 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
     const NS = 'artifact';
-    const SLOT = 'tool.call.toolview';
 
     const CSS = `
 .dsa-row { border: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.2));
@@ -1001,26 +1001,10 @@ window.__ModuleLoader__.load({
           renderBlock(b, i, st))));
     }
 
-    // The tool row is the artifact's natural place in the reply: prose, card,
-    // prose again. It renders once (no turn-tail copy), and the card itself
-    // animates in and reveals block by block so it reads as part of the answer.
-    function ArtifactRow(props) {
-      const { phase, block } = props;
-      // Wait for the settled call: a card that pops in from a half-streamed
-      // argument string would flicker, and the reply is still being written.
-      if (phase !== 'result') return null;
-      const raw = block && block.call && block.call.argsRaw;
-      const args = parse(raw);
-      const callId = String((block && block.callId) || (block && block.call && block.call.callId) || 'artifact');
-      if (!args) return null;
-      return h(ArtifactCard, { item: { callId, args } });
-    }
-
-    // Second way in: a ```card fence goes INSIDE the final reply text, so it
-    // lands in the conversation area with prose above and below, and streams
-    // as part of the answer instead of a step that collapses after the turn.
-    // While the fence is still streaming a quiet note holds its place; once
-    // the JSON parses, the same block renderer draws the card.
+    // A ```card fence goes INSIDE the reply text: prose above and below, and it
+    // is part of the message, so folding the execution steps can never take it
+    // away. While the fence is still streaming a quiet note holds its place;
+    // once the JSON parses, the block renderer draws the card.
     function CardFenceLayer(props) {
       const { code, streaming, children } = props;
       const parsed = parse(code);
@@ -1062,27 +1046,17 @@ window.__ModuleLoader__.load({
           // keep the zh fallback
         }
 
-        // The artifact sits where the call sits in the reply, so prose and
-        // cards interleave (text → card → text). It renders once: there is no
-        // turn-tail copy to appear a second time.
-        try {
-          ctx.slots.inject(SLOT, () => ctx.slots.register(
-            { name: SLOT, key: 'artifact', locale: NS },
-            ArtifactRow,
-          ));
-        } catch (error) {
-          console.error('[dsh-carddeck] tool.call.toolview unavailable:', error);
-        }
-
-        // Fence route: markdown text can carry small cards inline, so one
-        // reply can be prose → card → prose → card without any tool step.
-        try {
-          ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register(
-            { name: 'conversation.chat.markdown.fence', key: 'card', id: 'dsh-carddeck/fence/card', locale: NS },
-            CardFenceLayer,
-          ));
-        } catch (error) {
-          console.error('[dsh-carddeck] markdown.fence unavailable:', error);
+        // Fence route: markdown text carries the cards, so one reply can be
+        // prose → card → prose → card without any tool step to fold away.
+        for (const lang of ['card', 'artifact']) {
+          try {
+            ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register(
+              { name: 'conversation.chat.markdown.fence', key: lang, id: `dsh-carddeck/fence/${lang}`, locale: NS },
+              CardFenceLayer,
+            ));
+          } catch (error) {
+            console.error(`[dsh-carddeck] markdown.fence(${lang}) unavailable:`, error);
+          }
         }
       },
     };

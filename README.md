@@ -10,36 +10,32 @@ Artifact 行卡片：文档、表格、图表、闪卡、清单、方案选择�
 
 ## 原理
 
-- 宿主半部注册一个工具 `artifact`，参数就是协议（blocks 数组）。`tool/call`
-  事件把完整参数持久化进 session 日志，天然可 replay：刷新页面、新开会话、
-  fork 之后卡片都还在。
-- 客户端半部有两条渲染路径：`artifact` 工具渲染在 `tool.call.toolview`
-  （落在执行步骤里，适合整份文档）；正文里的 ```card 围栏渲染在
-  `conversation.chat.markdown.fence`（落在最终回复的段落中间，适合一张小卡）。
-  两条路共用同一套 block 渲染器，围栏内容同样随消息文本持久化、原位回放。
+- 卡片只有一条通道：助手回复正文里的 card 围栏（三个反引号 + card）。围栏内容（`kind` / `title` /
+  `blocks`）就是消息文本的一部分，随 session 日志自然持久化——刷新、回放、fork 都在原位。
+- 客户端半部把 `card` 语言注册进 `conversation.chat.markdown.fence`，在正文里原位渲染。
+  没有工具调用，也就不存在「落在执行步骤里、回合结束被折叠收走」的卡片。
 - 入场是弹簧式缩放淡入，内容按 block 渐进展开；`prefers-reduced-motion`
   下直接全量显示。本地 React 状态做闪卡与清单交互，**零网络请求**。
-- 工具 result 只回一句人类可读文本；blocks 不进 result。
+- 围栏 JSON 写坏时，渲染器显示原始代码块，不假装渲染成功。
 
 ## 上下文注入
 
-工具描述只说明「能调什么」，使用说明由插件注入系统提示词：每个 agent 创建时，
+使用说明由插件注入系统提示词：每个 agent 创建时，
 在它自己的 ctx 里 `systemPrompt.section({ name: 'dsh-carddeck:usage', order: 820 })`
 挂一段 markdown——和桌宠把身体说明放进人设的方式是同一个位置：模型每轮都看得见，
 不需要工具轮询，也不需要用户手动粘贴。
 
-这段说明写的是「什么时候该上卡、介绍东西时怎么让卡片承担结构、正文和卡片怎么分工、
-update 要带完整 blocks、别把卡片当文件存储」，还给了触发规则、kind 与 block 的选择、
-视觉决策表、回复执行流程、交互边界、硬限制、反模式和最终行为准则；「行内围栏」一节
-说明小卡可以写在正文里；文末带版本标记 `【dsh-carddeck Agent 使用协议·完】`。
-agent 释放时对应的 fiber 一并 dispose。
+这段说明写的是「什么时候该写卡、介绍东西时怎么让卡片承担结构、正文和卡片怎么分工、
+围栏 JSON 怎么写、别把卡片当文件存储」，还给了触发规则、kind 与 block 的选择、
+视觉决策表、回复执行流程、交互边界、硬限制、反模式和最终行为准则；文末带版本标记
+`【dsh-carddeck Agent 使用协议·完】`。agent 释放时对应的 fiber 一并 dispose。
 
 ## 文件
 
 | 文件 | 作用 |
 |---|---|
-| `index.js` | 宿主半部：注册 `artifact` 工具（execute 只校验、无状态）+ 每 agent 注入使用说明 |
-| `artifact-schema.js` | 纯函数校验 + 限制常量，零依赖，Node/浏览器通用 |
+| `index.js` | 宿主半部：每 agent 注入使用说明（不注册工具） |
+| `artifact-schema.js` | 纯函数校验 + 限制常量，零依赖，作参考与测试用 |
 | `artifact-schema.test.js` | node:test 单测（12 例），`node --test artifact-schema.test.js` |
 | `client.js` | 客户端半部，手写 bundle（无构建），只用 createElement/useState/useEffect |
 | `cordis.patch.yml` | bundle patch：`- insert: dsh-carddeck` 一行 |
@@ -47,18 +43,15 @@ agent 释放时对应的 fiber 一并 dispose。
 | `icon.svg` | 插件图标 |
 | `assets/ui-line-icons.svg` | 手绘线性图标源文件（star/check/warning 已内联进 client.js） |
 
-## 工具协议（v1）
+## 围栏协议（v1）
 
+```card
+{"kind":"document","title":"标题","blocks":[{"type":"text","text":"一句判断"}]}
 ```
-artifact({
-  action: 'render' | 'update',     // update 必填 artifactId + baseRevision
-  artifactId?: string,             // 省略 = callId
-  kind: 'document' | 'flashcards' | 'dashboard',
-  title: string,
-  blocks: Block[],                 // 见下
-  baseRevision?: number,
-})
-```
+
+- 围栏语言标记是 `card`（也兼容 `artifact`），内容是一个 JSON 对象。
+- 顶层字段只有 `kind` / `title` / `blocks`；没有 `action` / `artifactId`，不能增量更新。
+- 一张卡一个围栏；正文可以继续写，卡片就长在段落之间。
 
 Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 
@@ -68,7 +61,7 @@ Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 不发任何请求；不存在「提交给模型」的按钮。image 只做展示：URL 必须 https，许可缺失时
 标注「许可未确认」，不推断可商用。
 
-硬限制（宿主校验，错误码 `ARTIFACT_*`，见 artifact-schema.js 的 `LIMITS`）：
+硬限制（渲染器参考上限；table / chart 超出会在前端截断，其余项不做宿主校验）：
 
 | 项 | 上限 | 超限行为 |
 |---|---|---|
