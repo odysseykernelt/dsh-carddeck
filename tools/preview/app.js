@@ -39,7 +39,7 @@
       { type: 'text', text: '先给结论：**卡片只有一条通道**——回复正文里的 card 围栏，跟着消息一起保存，刷新、回放、fork 都还在原位。' },
       { type: 'heading', level: 3, text: '结构与文本' },
       { type: 'list', items: ['heading / text / list —— 标题、正文、列表', 'callout —— 四种语气的提示', 'code —— 带文件名的代码块'] },
-      { type: 'callout', tone: 'info', title: '零网络请求', text: '闪卡、清单、方案的勾选状态都只留在当前页面，刷新即重置。' },
+      { type: 'callout', tone: 'info', title: '交互不出本地', text: '闪卡、清单、方案的勾选状态都只留在当前页面，点击不会发给模型，刷新即重置。' },
       { type: 'code', language: 'json', filename: 'card.json', code: '{\n  "kind": "document",\n  "title": "一句话标题",\n  "blocks": []\n}' },
       { type: 'stat', items: [{ label: 'block 类型', value: '15' }, { label: '整包上限', value: '48 KB' }, { label: '软预算', value: '8 块' }] },
       { type: 'table', columns: ['类型', '上限', '超限'], rows: [['table', '200 行', '截断 + 警告'], ['chart', '60 点', '截断 + 警告'], ['flashcards', '40 张', '拒绝']] },

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Artifact cards",
-    "description": "Render reports, tables, charts and flashcards as interactive artifacts in the conversation. The full payload persists with the tool/call log and replays on reload and in new sessions.",
+    "title": "CardDeck cards",
+    "description": "Render reports, tables, charts, mind maps and flashcards as cards inside the conversation. Card content lives in the assistant reply's card fence and replays with the message.",
     "detail": "README.md"
   }
 }
