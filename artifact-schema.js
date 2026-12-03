@@ -14,14 +14,42 @@ export const LIMITS = {
   maxChartPoints: 60,
   maxCards: 40,
   maxField: 12000,
+  maxMindmapNodes: 48,
+  maxMindmapLabel: 100,
+  maxMindmapNote: 200,
+  maxChecklistGroups: 12,
+  maxChecklistItems: 80,
+  maxChecklistItemText: 300,
+  maxOptions: 8,
+  maxOptionText: 500,
+  maxOptionList: 6,
+  maxImages: 6,
+  maxSvgElements: 80,
+  maxSvgText: 200,
 }
 
-export const BLOCKS = ['heading', 'text', 'list', 'callout', 'code', 'stat', 'table', 'chart', 'flashcards', 'divider']
+export const BLOCKS = ['heading', 'text', 'list', 'callout', 'code', 'stat', 'table', 'chart', 'flashcards', 'mindmap', 'checklist', 'options', 'image', 'svg', 'divider']
 
 const ACTIONS = ['render', 'update']
 const KINDS = ['document', 'flashcards', 'dashboard']
 const CALLOUT_TONES = ['info', 'success', 'warning', 'danger']
 const CHART_KINDS = ['bar', 'line']
+// Semantic color names shared by mindmap nodes, svg primitives and the
+// {{color:name|...}} inline token. Raw #hex is accepted for svg fills only.
+export const SEMANTIC_COLORS = ['blue', 'cyan', 'green', 'orange', 'purple', 'pink', 'gray']
+const TEXT_COLORS = [...SEMANTIC_COLORS, 'success', 'warning', 'danger']
+const SVG_KINDS = ['rect', 'circle', 'line', 'text']
+// Attribute keys allowed per svg primitive. Anything else — on*, href,
+// style, filters — is rejected instead of ignored, so a model learns the
+// boundary from the error instead of silently losing content.
+const SVG_KEYS = {
+  rect: ['x', 'y', 'width', 'height', 'rx', 'fill', 'stroke', 'label'],
+  circle: ['cx', 'cy', 'r', 'fill', 'stroke', 'label'],
+  line: ['x1', 'y1', 'x2', 'y2', 'stroke'],
+  text: ['x', 'y', 'text', 'fill'],
+}
+const SVG_COORD_LIMIT = 10000
+const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/
 
 function fail(code, message, hint) {
   // Every field must be lossless JSON: an `undefined` value would make the
@@ -132,6 +160,16 @@ function validateBlock(raw, index, warnings) {
       }
       return { ok: true }
     }
+    case 'mindmap':
+      return validateMindmap(b, at)
+    case 'checklist':
+      return validateChecklist(b, at)
+    case 'options':
+      return validateOptions(b, at)
+    case 'image':
+      return validateImage(b, at)
+    case 'svg':
+      return validateSvg(b, at)
     case 'divider':
       return { ok: true }
     default:
@@ -154,6 +192,240 @@ function validateChart(b, at, warnings) {
   if (points > LIMITS.maxChartPoints) {
     // Caller truncates via normalizeBlock; here it is only a soft-fail signal.
     warnings.push(`${at}: ${points} data points exceed ${LIMITS.maxChartPoints}, truncated in the renderer`)
+  }
+  return { ok: true }
+}
+
+function validateMindmap(b, at) {
+  if (b.direction !== undefined && !['horizontal', 'vertical'].includes(b.direction)) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.direction must be horizontal|vertical`)
+  }
+  if (!Array.isArray(b.nodes) || b.nodes.length === 0) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.nodes must be a non-empty array`)
+  }
+  if (b.nodes.length > LIMITS.maxMindmapNodes) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.nodes has ${b.nodes.length}, limit ${LIMITS.maxMindmapNodes}`)
+  }
+  const ids = new Set()
+  const roots = []
+  for (const [i, node] of b.nodes.entries()) {
+    const nat = `${at}.nodes[${i}]`
+    if (!node || typeof node !== 'object') return fail('ARTIFACT_BAD_PROP', `${nat} must be an object`)
+    if (!isStr(node.id) || node.id.length === 0 || node.id.length > 48) {
+      return fail('ARTIFACT_BAD_PROP', `${nat}.id must be a non-empty string <= 48 chars`)
+    }
+    if (ids.has(node.id)) return fail('ARTIFACT_BAD_PROP', `${nat}.id "${node.id}" is duplicated`)
+    ids.add(node.id)
+    if (!isStr(node.label) || node.label.length === 0 || node.label.length > LIMITS.maxMindmapLabel) {
+      return fail('ARTIFACT_BAD_PROP', `${nat}.label must be a non-empty string <= ${LIMITS.maxMindmapLabel} chars`)
+    }
+    if (node.color !== undefined && !SEMANTIC_COLORS.includes(node.color)) {
+      return fail('ARTIFACT_BAD_PROP', `${nat}.color must be one of ${SEMANTIC_COLORS.join('|')}`)
+    }
+    if (fieldTooLong(node.note, LIMITS.maxMindmapNote)) {
+      return fail('ARTIFACT_TOO_LARGE', `${nat}.note exceeds ${LIMITS.maxMindmapNote} chars`)
+    }
+    if (node.parent === null || node.parent === undefined) roots.push(node.id)
+    else if (node.parent === node.id) return fail('ARTIFACT_BAD_PROP', `${nat} cannot parent itself`)
+    else if (!isStr(node.parent)) return fail('ARTIFACT_BAD_PROP', `${nat}.parent must be null or a node id`)
+  }
+  if (roots.length !== 1) {
+    return fail('ARTIFACT_BAD_PROP', `${at} must have exactly one root (parent: null), got ${roots.length}`)
+  }
+  // Parents must exist and every node must be reachable from the root;
+  // together these also exclude cycles and orphan subtrees.
+  const byParent = new Map()
+  for (const node of b.nodes) {
+    if (node.parent === null || node.parent === undefined) continue
+    if (!ids.has(node.parent)) return fail('ARTIFACT_BAD_PROP', `${at}: parent "${node.parent}" does not exist`)
+    if (!byParent.has(node.parent)) byParent.set(node.parent, [])
+    byParent.get(node.parent).push(node.id)
+  }
+  const seen = new Set()
+  const stack = [roots[0]]
+  while (stack.length) {
+    const id = stack.pop()
+    if (seen.has(id)) continue // defensive; a true cycle is already excluded
+    seen.add(id)
+    for (const child of byParent.get(id) ?? []) stack.push(child)
+  }
+  if (seen.size !== b.nodes.length) {
+    return fail('ARTIFACT_BAD_PROP', `${at}: ${b.nodes.length - seen.size} node(s) are unreachable from the root (cycle or orphan)`)
+  }
+  return { ok: true }
+}
+
+function validateChecklist(b, at) {
+  if (!Array.isArray(b.groups) || b.groups.length === 0) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.groups must be a non-empty array`)
+  }
+  if (b.groups.length > LIMITS.maxChecklistGroups) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.groups has ${b.groups.length}, limit ${LIMITS.maxChecklistGroups}`)
+  }
+  const groupIds = new Set()
+  const itemIds = new Set()
+  let total = 0
+  for (const [gi, group] of b.groups.entries()) {
+    const gat = `${at}.groups[${gi}]`
+    if (!group || typeof group !== 'object') return fail('ARTIFACT_BAD_PROP', `${gat} must be an object`)
+    if (!isStr(group.id) || group.id.length === 0) return fail('ARTIFACT_BAD_PROP', `${gat}.id is required`)
+    if (groupIds.has(group.id)) return fail('ARTIFACT_BAD_PROP', `${gat}.id "${group.id}" is duplicated`)
+    groupIds.add(group.id)
+    if (!isStr(group.title) || group.title.length === 0) return fail('ARTIFACT_BAD_PROP', `${gat}.title is required`)
+    if (!Array.isArray(group.items) || group.items.length === 0) {
+      return fail('ARTIFACT_BAD_PROP', `${gat}.items must be a non-empty array`)
+    }
+    for (const [ii, item] of group.items.entries()) {
+      const iat = `${gat}.items[${ii}]`
+      if (!item || typeof item !== 'object') return fail('ARTIFACT_BAD_PROP', `${iat} must be an object`)
+      if (!isStr(item.id) || item.id.length === 0) return fail('ARTIFACT_BAD_PROP', `${iat}.id is required`)
+      if (itemIds.has(item.id)) return fail('ARTIFACT_BAD_PROP', `${iat}.id "${item.id}" is duplicated across groups`)
+      itemIds.add(item.id)
+      if (!isStr(item.text) || item.text.length === 0 || item.text.length > LIMITS.maxChecklistItemText) {
+        return fail('ARTIFACT_BAD_PROP', `${iat}.text must be a non-empty string <= ${LIMITS.maxChecklistItemText} chars`)
+      }
+      if (item.required !== undefined && typeof item.required !== 'boolean') {
+        return fail('ARTIFACT_BAD_PROP', `${iat}.required must be a boolean`)
+      }
+      // `checked` would pretend the model already did the work; the only
+      // accepted seed is the explicitly advisory initialChecked.
+      if (Object.hasOwn(item, 'checked')) {
+        return fail('ARTIFACT_BAD_PROP', `${iat}.checked is not accepted; use initialChecked for a suggested state`)
+      }
+      if (item.initialChecked !== undefined && typeof item.initialChecked !== 'boolean') {
+        return fail('ARTIFACT_BAD_PROP', `${iat}.initialChecked must be a boolean`)
+      }
+      total += 1
+    }
+  }
+  if (total > LIMITS.maxChecklistItems) {
+    return fail('ARTIFACT_BAD_PROP', `${at} has ${total} items, limit ${LIMITS.maxChecklistItems}`)
+  }
+  return { ok: true }
+}
+
+function validateOptions(b, at) {
+  if (b.mode !== undefined && !['single', 'multiple'].includes(b.mode)) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.mode must be single|multiple`)
+  }
+  if (!Array.isArray(b.options) || b.options.length < 2 || b.options.length > LIMITS.maxOptions) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.options must have 2..${LIMITS.maxOptions} entries`)
+  }
+  const ids = new Set()
+  for (const [i, opt] of b.options.entries()) {
+    const oat = `${at}.options[${i}]`
+    if (!opt || typeof opt !== 'object') return fail('ARTIFACT_BAD_PROP', `${oat} must be an object`)
+    if (!isStr(opt.id) || opt.id.length === 0) return fail('ARTIFACT_BAD_PROP', `${oat}.id is required`)
+    if (ids.has(opt.id)) return fail('ARTIFACT_BAD_PROP', `${oat}.id "${opt.id}" is duplicated`)
+    ids.add(opt.id)
+    if (!isStr(opt.title) || opt.title.length === 0) return fail('ARTIFACT_BAD_PROP', `${oat}.title is required`)
+    if (fieldTooLong(opt.description, LIMITS.maxOptionText)) {
+      return fail('ARTIFACT_TOO_LARGE', `${oat}.description exceeds ${LIMITS.maxOptionText} chars`)
+    }
+    for (const key of ['pros', 'cons']) {
+      if (opt[key] === undefined) continue
+      if (!Array.isArray(opt[key]) || opt[key].length > LIMITS.maxOptionList || !opt[key].every(x => isStr(x) && x.length <= 200)) {
+        return fail('ARTIFACT_BAD_PROP', `${oat}.${key} must be an array of <= ${LIMITS.maxOptionList} strings <= 200 chars`)
+      }
+    }
+    if (opt.recommended !== undefined && typeof opt.recommended !== 'boolean') {
+      return fail('ARTIFACT_BAD_PROP', `${oat}.recommended must be a boolean`)
+    }
+    if (Object.hasOwn(opt, 'selected')) {
+      return fail('ARTIFACT_BAD_PROP', `${oat}.selected is not accepted; selection is the user's local state`)
+    }
+  }
+  if (fieldTooLong(b.confirmLabel, 40)) {
+    return fail('ARTIFACT_TOO_LARGE', `${at}.confirmLabel exceeds 40 chars`)
+  }
+  return { ok: true }
+}
+
+function validateImage(b, at) {
+  if (b.layout !== undefined && !['grid', 'row'].includes(b.layout)) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.layout must be grid|row`)
+  }
+  if (!Array.isArray(b.images) || b.images.length === 0 || b.images.length > LIMITS.maxImages) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.images must have 1..${LIMITS.maxImages} entries`)
+  }
+  for (const [i, img] of b.images.entries()) {
+    const iat = `${at}.images[${i}]`
+    if (!img || typeof img !== 'object') return fail('ARTIFACT_BAD_PROP', `${iat} must be an object`)
+    const badUrl = checkImageUrl(img.url)
+    if (badUrl) return fail('ARTIFACT_BAD_PROP', `${iat}.url ${badUrl}`)
+    if (!isStr(img.alt) || img.alt.length === 0) {
+      return fail('ARTIFACT_BAD_PROP', `${iat}.alt is required (accessibility)`)
+    }
+    if (img.pageUrl !== undefined) {
+      const badPage = checkImageUrl(img.pageUrl)
+      if (badPage) return fail('ARTIFACT_BAD_PROP', `${iat}.pageUrl ${badPage}`)
+    }
+    for (const key of ['caption', 'attribution', 'license']) {
+      if (fieldTooLong(img[key], 200)) return fail('ARTIFACT_TOO_LARGE', `${iat}.${key} exceeds 200 chars`)
+    }
+  }
+  return { ok: true }
+}
+
+function checkImageUrl(value) {
+  if (!isStr(value) || value.length === 0) return 'must be a non-empty string'
+  let parsed
+  try {
+    parsed = new URL(value)
+  } catch {
+    return 'is not a valid URL'
+  }
+  if (parsed.protocol !== 'https:') return `must use https:, got "${parsed.protocol}"`
+  return null
+}
+
+function validateSvg(b, at) {
+  if (!Array.isArray(b.viewBox) || b.viewBox.length !== 4 || !b.viewBox.every(v => typeof v === 'number' && Number.isFinite(v))) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.viewBox must be [x, y, width, height] of finite numbers`)
+  }
+  if (b.viewBox[2] <= 0 || b.viewBox[3] <= 0 || b.viewBox[2] > 4000 || b.viewBox[3] > 4000) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.viewBox width/height must be within 1..4000`)
+  }
+  if (!Array.isArray(b.elements) || b.elements.length === 0) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.elements must be a non-empty array`)
+  }
+  if (b.elements.length > LIMITS.maxSvgElements) {
+    return fail('ARTIFACT_BAD_PROP', `${at}.elements has ${b.elements.length}, limit ${LIMITS.maxSvgElements}`)
+  }
+  for (const [i, el] of b.elements.entries()) {
+    const eat = `${at}.elements[${i}]`
+    if (!el || typeof el !== 'object') return fail('ARTIFACT_BAD_PROP', `${eat} must be an object`)
+    if (!SVG_KINDS.includes(el.type)) {
+      return fail('ARTIFACT_BAD_PROP', `${eat}.type must be one of ${SVG_KINDS.join('|')}`)
+    }
+    const allowed = SVG_KEYS[el.type]
+    for (const key of Object.keys(el)) {
+      if (key === 'type') continue // validated above
+      if (!allowed.includes(key)) {
+        return fail('ARTIFACT_BAD_PROP', `${eat}.${key} is not allowed on ${el.type} (allowed: ${allowed.join(', ')})`)
+      }
+    }
+    for (const key of allowed) {
+      const v = el[key]
+      if (v === undefined) continue
+      if (key === 'label' || key === 'text') {
+        if (!isStr(v) || (key === 'text' && v.length === 0)) return fail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a string`)
+        if (v.length > LIMITS.maxSvgText) return fail('ARTIFACT_TOO_LARGE', `${eat}.${key} exceeds ${LIMITS.maxSvgText} chars`)
+        continue
+      }
+      if (key === 'fill' || key === 'stroke') {
+        if (!SEMANTIC_COLORS.includes(v) && !HEX_COLOR.test(v)) {
+          return fail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a semantic color (${SEMANTIC_COLORS.join('|')}) or #hex`)
+        }
+        continue
+      }
+      if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > SVG_COORD_LIMIT) {
+        return fail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a finite number within ±${SVG_COORD_LIMIT}`)
+      }
+    }
+    if ((el.type === 'rect' || el.type === 'circle') && (el.width === 0 || el.height === 0 || el.r === 0)) {
+      return fail('ARTIFACT_BAD_PROP', `${eat} dimensions must be > 0`)
+    }
   }
   return { ok: true }
 }
