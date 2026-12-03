@@ -903,7 +903,7 @@ window.__ModuleLoader__.load({
       const n = labels.length;
       const finite = series.map(s => (s.values ?? []).map(v => (typeof v === 'number' && Number.isFinite(v) ? v : 0)));
       const dataMax = Math.max(1, ...finite.flat());
-      const yMax = typeof b.yMax === 'number' && b.yMax > 0 ? b.yMax : dataMax;
+      const yMax = typeof b.yMax === 'number' && Number.isFinite(b.yMax) && b.yMax > 0 ? b.yMax : dataMax;
 
       const shapes = [];
       if (b.kind === 'line') {
@@ -1333,20 +1333,33 @@ window.__ModuleLoader__.load({
 
     // Image block: display-only. https URLs, fixed aspect frame, lazy loading,
     // failure placeholder, and attribution/license/next-to-source caption.
+    // The URL is re-checked at render time: the gate is the protocol
+    // enforcer, this is the last line of defense before the network.
+    function safeImageUrl(value) {
+      if (typeof value !== 'string' || value.length === 0) return null;
+      try {
+        const u = new URL(value);
+        return u.protocol === 'https:' ? value : null;
+      } catch {
+        return null;
+      }
+    }
+
     function ImageItem({ img }) {
       const [failed, setFailed] = React.useState(false);
+      const src = safeImageUrl(img?.url);
       const meta = [
         img?.attribution ? String(img.attribution) : null,
         String(img?.license ?? t('licenseUnknown')),
       ].filter(Boolean).join(' · ');
       return h('figure', { className: 'dsa-img' },
         h('div', { className: 'dsa-img-frame' },
-          failed || !img?.url
+          failed || !src
             ? h('div', { className: 'dsa-img-fallback' },
                 h(Icon, { name: 'warning', size: 22 }),
                 h('span', null, t('imageFailed')))
             : h('img', {
-                src: String(img.url), alt: String(img.alt ?? ''),
+                src, alt: String(img.alt ?? ''),
                 loading: 'lazy', referrerPolicy: 'no-referrer',
                 onError: () => setFailed(true),
               })),
