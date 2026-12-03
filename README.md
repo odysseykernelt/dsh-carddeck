@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/dsh-carddeck.svg)](https://www.npmjs.com/package/dsh-carddeck)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Artifact 行卡片：文档、表格、图表、闪卡，作为对话里的可交互 artifact 渲染。
+Artifact 行卡片：文档、表格、图表、闪卡、清单、方案选择、思维图、示意图与配图，作为对话里的可交互 artifact 渲染。
 
 ![dsh-carddeck 预览](https://github.com/odysseykernelt/dsh-carddeck/raw/main/docs/preview.png)
 
@@ -39,11 +39,12 @@ agent 释放时对应的 fiber 一并 dispose。
 |---|---|
 | `index.js` | 宿主半部：注册 `artifact` 工具（execute 只校验、无状态）+ 每 agent 注入使用说明 |
 | `artifact-schema.js` | 纯函数校验 + 限制常量，零依赖，Node/浏览器通用 |
-| `artifact-schema.test.js` | node:test 单测（7 例），`node artifact-schema.test.js` |
+| `artifact-schema.test.js` | node:test 单测（12 例），`node --test artifact-schema.test.js` |
 | `client.js` | 客户端半部，手写 bundle（无构建），只用 createElement/useState/useEffect |
 | `cordis.patch.yml` | bundle patch：`- insert: dsh-carddeck` 一行 |
 | `locale/zh.json` `locale/en.json` | 插件页文案（slot 内文案在 client.js 的 DICTS） |
 | `icon.svg` | 插件图标 |
+| `assets/ui-line-icons.svg` | 手绘线性图标源文件（star/check/warning 已内联进 client.js） |
 
 ## 工具协议（v1）
 
@@ -60,7 +61,11 @@ artifact({
 
 Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 
-`heading` · `text`（markdown 子集：`**粗体**`、`*斜体*`、`` `代码` ``、`[文本](url)`→文本+URL、`- ` 列表）· `list` · `callout`（tone: info/success/warning/danger）· `code` · `stat` · `table` · `chart`（bar/line，内联 SVG，无第三方库）· `flashcards` · `divider`
+`heading` · `text`（markdown 子集：`**粗体**`、`*斜体*`、`` `代码` ``、`[文本](url)`→文本+URL、`- ` 列表、`{{color:blue|彩色}}` 语义色 token，颜色名限 blue/cyan/green/orange/purple/pink/gray/success/warning/danger，未知色退化为纯文本）· `list` · `callout`（tone: info/success/warning/danger）· `code` · `stat` · `table` · `chart`（bar/line，内联 SVG，无第三方库）· `flashcards` · `mindmap`（树状关系图，自动 SVG 布局，direction: horizontal|vertical，节点色名白名单）· `checklist`（分组任务清单，原生 checkbox，本地状态）· `options`（单选/多选方案卡，radio/checkbox 语义，本地状态）· `image`（1–6 张 https 配图，含来源/作者/许可展示与加载失败占位）· `svg`（rect/circle/line/text 结构化图元，属性白名单映射，禁 on*/href/style）· `divider`
+
+交互边界：checklist 的勾选、options 的选择、闪卡的掌握**只存在当前页面**，刷新即重置，
+不发任何请求；不存在「提交给模型」的按钮。image 只做展示：URL 必须 https，许可缺失时
+标注「许可未确认」，不推断可商用。
 
 硬限制（宿主校验，错误码 `ARTIFACT_*`，见 artifact-schema.js 的 `LIMITS`）：
 
@@ -74,4 +79,13 @@ Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 | table 行数 | 200 | 截断 + 警告 |
 | chart 数据点 | 60 | 截断 + 警告 |
 | flashcards 张数 | 40 | 拒绝 |
+| mindmap 节点 | 48（唯一根、无环、无孤儿） | 拒绝 |
+| checklist 组 × 项 | 12 组 × 共 80 项 | 拒绝 |
+| options 数量 | 2–8 | 拒绝 |
+| image 张数 | 每块 1–6，仅 https + alt 必填 | 拒绝 |
+| svg 图元 | 80（rect/circle/line/text，坐标 ±10000） | 拒绝 |
+
+checklist 不接受模型预填的 `checked`（只能用 `initialChecked` 表达建议状态）；
+options 不接受预填的 `selected`。图标来自原创手绘线性图标集
+（`assets/ui-line-icons.svg`，MIT）。
 

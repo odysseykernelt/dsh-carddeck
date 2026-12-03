@@ -67,6 +67,16 @@ const USAGE = `# 回复里的卡片（dsh-carddeck）
 5. callout warning：限制、前提、坑
 6. text：一句话收尾（谁适合用、下一步）
 
+## 结构化视觉块怎么选
+
+- 有树状层级、递进步骤、因果依赖时用 mindmap；不要把普通项目符号列表强行画成图。
+- 用户要照着执行一串任务时用 checklist；纯说明步骤仍用 list。
+- 用户需要从多个方案里挑选时用 options；只做客观对比仍用 table。
+- 有可靠图片来源（用户提供或检索结果）时用 image；没有真实来源时不要编造图片 URL。
+- 需要简单示意图时用 svg（rect/circle/line/text 图元）；图形复杂或关系数据优先用 mindmap / chart。
+- text 里的彩色强调用 {{color:blue|重点}} 这类 token，颜色名限 blue/cyan/green/orange/purple/pink/gray/success/warning/danger；只点几个词，不要整段彩虹色。
+- 混合多种块时按「结论 → 图示 → 任务/选择 → 注意事项」排序。
+
 ## 更新
 
 - 第一次 action=render；改同一张卡用 action=update + 同一个 artifactId + 完整的新 blocks（不是 diff）。
@@ -75,7 +85,8 @@ const USAGE = `# 回复里的卡片（dsh-carddeck）
 
 ## 硬限制与降级
 
-- 上限：${LIMITS.maxBlocks} 块 / ${Math.round(LIMITS.maxBytes / 1024)}KB / 单文本 ${LIMITS.maxText} 字 / 表格 ${LIMITS.maxTableRows} 行 / 图表 ${LIMITS.maxChartPoints} 点 / 闪卡 ${LIMITS.maxCards} 张。超了会被拒绝并给错误码，拆两张比硬塞好。
+- 上限：${LIMITS.maxBlocks} 块 / ${Math.round(LIMITS.maxBytes / 1024)}KB / 单文本 ${LIMITS.maxText} 字 / 表格 ${LIMITS.maxTableRows} 行 / 图表 ${LIMITS.maxChartPoints} 点 / 闪卡 ${LIMITS.maxCards} 张 / mindmap ${LIMITS.maxMindmapNodes} 节点 / checklist ${LIMITS.maxChecklistItems} 项 / options 2..${LIMITS.maxOptions} 个 / image 每块 1..${LIMITS.maxImages} 张（仅 https）/ svg ${LIMITS.maxSvgElements} 图元。超了会被拒绝并给错误码，拆两张比硬塞好。
+- checklist 的勾、options 的选择、闪卡的掌握都只存在页面上，刷新即重置——别在文里暗示它们被记住了。
 - 不认识的 block 降级成占位文字，不报错；拿不准就用 text。
 - 表格超过 ${LIMITS.maxTableRows} 行、图表超过 ${LIMITS.maxChartPoints} 点会在渲染时截断，别指望它当数据库。
 
@@ -99,7 +110,10 @@ export function apply(ctx) {
       'Blocks: ' + BLOCKS.join(', ') + '. ' +
       `Hard limits: <=${LIMITS.maxBlocks} blocks, <=${Math.round(LIMITS.maxBytes / 1024)}KB serialized, ` +
       `text blocks <=${LIMITS.maxText} chars, tables <=${LIMITS.maxTableRows} rows, ` +
-      `charts <=${LIMITS.maxChartPoints} data points, <=${LIMITS.maxCards} flashcards.`,
+      `charts <=${LIMITS.maxChartPoints} data points, <=${LIMITS.maxCards} flashcards, ` +
+      `mindmaps <=${LIMITS.maxMindmapNodes} nodes, checklists <=${LIMITS.maxChecklistItems} items, ` +
+      `options 2..${LIMITS.maxOptions}, images 1..${LIMITS.maxImages} per block (https only), ` +
+      `svg <=${LIMITS.maxSvgElements} primitives.`,
     parameters: {
       action: { type: 'string', required: true, description: 'render | update' },
       artifactId: { type: 'string', description: 'reuse to update an existing artifact' },
