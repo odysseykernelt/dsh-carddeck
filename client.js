@@ -94,6 +94,11 @@ window.__ModuleLoader__.load({
 .dsa-btn[disabled] { opacity: .4; cursor: default; }
 .dsa-divider { border: none; border-top: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.2));
   margin: 12px 0; }
+.dsa-card-error { border: 1px solid var(--dsw-alias-state-error-primary, #e5484d);
+  border-radius: 10px; padding: 10px 12px; margin: 4px 0;
+  background: var(--dsw-alias-state-error-soft, rgba(229,72,77,.06)); }
+.dsa-card-error .dsa-title { color: var(--dsw-alias-state-error-primary, #e5484d); }
+.dsa-card-error .dsa-sub { word-break: break-all; }
 .dsa-badge { font-size: 11px; border: 1px solid var(--dsw-alias-border-l1, #ddd);
   border-radius: 999px; padding: 1px 8px; color: var(--dsw-alias-label-secondary, #888); }
 /* Colored inline text: semantic names only, state tokens with fallbacks. */
@@ -201,7 +206,7 @@ window.__ModuleLoader__.load({
         masteredBadge: '已掌握',
         masteredNote: '已掌握 %s/%s 张 · 仅在当前页面有效，重开后重置',
         flipHint: '点击或按空格翻面',
-        updated: '更新自 revision %s',
+        fenceSchemaInvalid: '卡片数据不符合协议',
         required: '必做',
         checklistProgress: '%s/%s 完成',
         localStateNote: '勾选与选择仅保留在当前页面，刷新或重开后重置',
@@ -232,7 +237,7 @@ window.__ModuleLoader__.load({
         masteredBadge: 'Mastered',
         masteredNote: '%s/%s mastered · only for this page, resets on reload',
         flipHint: 'Click or press Space to flip',
-        updated: 'Updated from revision %s',
+        fenceSchemaInvalid: 'Card data does not match the protocol',
         required: 'Required',
         checklistProgress: '%s/%s done',
         localStateNote: 'Checks and selections live on this page only and reset on reload',
@@ -259,6 +264,492 @@ window.__ModuleLoader__.load({
     // Bound in apply() via ctx.locale.bind(NS); until then fall back to zh so
     // the component never crashes on a host without the locale service.
     let t = (key, ...args) => fmt(DICTS.zh[key] ?? key, ...args);
+
+    // ------------------------------------------------------------------
+    // INLINED COPY of artifact-schema.js (validateCardFence and every
+    // validator it calls). The browser bundle is evaluated as a single
+    // classic script by the host ModuleLoader, so it cannot import the
+    // schema module — this copy is the enforceable gate on the render path.
+    // DO NOT EDIT BY HAND: port changes from artifact-schema.js, and let
+    // test/fence-parse.test.js fail when the two LIMITS tables drift apart.
+    // ------------------------------------------------------------------
+    const FENCE_LIMITS = {
+      maxBlocks: 120,
+      maxDepth: 4,
+      maxBytes: 48 * 1024,
+      maxText: 6000,
+      maxTableRows: 200,
+      maxChartPoints: 60,
+      maxCards: 40,
+      maxField: 12000,
+      maxMindmapNodes: 48,
+      maxMindmapLabel: 100,
+      maxMindmapNote: 200,
+      maxChecklistGroups: 12,
+      maxChecklistItems: 80,
+      maxChecklistItemText: 300,
+      maxOptions: 8,
+      maxOptionText: 500,
+      maxOptionList: 6,
+      maxImages: 6,
+      maxSvgElements: 80,
+      maxSvgText: 200,
+      fenceSoftChars: 3800,
+      fenceSoftBlocks: 8,
+    };
+
+    const FENCE_BLOCKS = ['heading', 'text', 'list', 'callout', 'code', 'stat', 'table', 'chart', 'flashcards', 'mindmap', 'checklist', 'options', 'image', 'svg', 'divider'];
+    const FENCE_KINDS = ['document', 'flashcards', 'dashboard'];
+    const FENCE_CALLOUT_TONES = ['info', 'success', 'warning', 'danger'];
+    const FENCE_CHART_KINDS = ['bar', 'line'];
+    const FENCE_SEMANTIC_COLORS = ['blue', 'cyan', 'green', 'orange', 'purple', 'pink', 'gray'];
+    const FENCE_SVG_KINDS = ['rect', 'circle', 'line', 'text'];
+    const FENCE_SVG_KEYS = {
+      rect: ['x', 'y', 'width', 'height', 'rx', 'fill', 'stroke', 'label'],
+      circle: ['cx', 'cy', 'r', 'fill', 'stroke', 'label'],
+      line: ['x1', 'y1', 'x2', 'y2', 'stroke'],
+      text: ['x', 'y', 'text', 'fill'],
+    };
+    const FENCE_SVG_COORD_LIMIT = 10000;
+    const FENCE_HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+
+    function fenceFail(code, message, hint) {
+      const out = { ok: false, code, message, warnings: [] };
+      if (hint !== undefined) out.hint = hint;
+      return out;
+    }
+
+    function fenceUtf8Length(text) {
+      if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
+      return unescape(encodeURIComponent(text)).length;
+    }
+
+    function fenceIsStr(v) {
+      return typeof v === 'string';
+    }
+
+    function fenceFieldTooLong(value, limit) {
+      return fenceIsStr(value) && value.length > limit;
+    }
+
+    function fenceBlocksDepth(blocks, level = 1) {
+      let max = level;
+      for (const b of blocks) {
+        if (b && Array.isArray(b.children) && b.children.length > 0) {
+          max = Math.max(max, fenceBlocksDepth(b.children, level + 1));
+        }
+      }
+      return max;
+    }
+
+    function fenceValidateBlock(raw, index, warnings) {
+      const b = raw && typeof raw === 'object' ? raw : null;
+      if (!b) return fenceFail('ARTIFACT_BAD_PROP', `blocks[${index}] must be an object`);
+      const at = `blocks[${index}]`;
+
+      // Unknown type degrades to a placeholder; warn, do not fail.
+      if (!FENCE_BLOCKS.includes(b.type)) {
+        warnings.push(`${at}: unknown type "${String(b.type)}", rendered as placeholder`);
+        return { ok: true };
+      }
+
+      switch (b.type) {
+        case 'heading': {
+          if (!fenceIsStr(b.text) || !b.text) return fenceFail('ARTIFACT_BAD_PROP', `${at}.text is required`);
+          if (fenceFieldTooLong(b.text, FENCE_LIMITS.maxField)) return fenceFail('ARTIFACT_TOO_LARGE', `${at}.text exceeds ${FENCE_LIMITS.maxField} chars`);
+          if (b.level !== undefined && (!Number.isInteger(b.level) || b.level < 1 || b.level > 6)) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${at}.level must be an integer 1..6`);
+          }
+          return { ok: true };
+        }
+        case 'text': {
+          if (!fenceIsStr(b.text)) return fenceFail('ARTIFACT_BAD_PROP', `${at}.text is required`);
+          if (b.text.length > FENCE_LIMITS.maxText) return fenceFail('ARTIFACT_TOO_LARGE', `${at}.text exceeds ${FENCE_LIMITS.maxText} chars`);
+          return { ok: true };
+        }
+        case 'list': {
+          if (!Array.isArray(b.items) || !b.items.every(fenceIsStr)) return fenceFail('ARTIFACT_BAD_PROP', `${at}.items must be an array of strings`);
+          return { ok: true };
+        }
+        case 'callout': {
+          if (b.tone !== undefined && !FENCE_CALLOUT_TONES.includes(b.tone)) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${at}.tone must be one of ${FENCE_CALLOUT_TONES.join('|')}`);
+          }
+          if (!fenceIsStr(b.text) || !b.text) return fenceFail('ARTIFACT_BAD_PROP', `${at}.text is required`);
+          if (b.text.length > FENCE_LIMITS.maxText) return fenceFail('ARTIFACT_TOO_LARGE', `${at}.text exceeds ${FENCE_LIMITS.maxText} chars`);
+          return { ok: true };
+        }
+        case 'code': {
+          if (!fenceIsStr(b.code) || !b.code) return fenceFail('ARTIFACT_BAD_PROP', `${at}.code is required`);
+          if (b.code.length > FENCE_LIMITS.maxField) return fenceFail('ARTIFACT_TOO_LARGE', `${at}.code exceeds ${FENCE_LIMITS.maxField} chars`);
+          return { ok: true };
+        }
+        case 'stat': {
+          if (!Array.isArray(b.items) || b.items.length === 0) return fenceFail('ARTIFACT_BAD_PROP', `${at}.items must be a non-empty array`);
+          for (const [i, item] of b.items.entries()) {
+            if (!item || !fenceIsStr(item.label) || !fenceIsStr(item.value)) {
+              return fenceFail('ARTIFACT_BAD_PROP', `${at}.items[${i}] needs string label and value`);
+            }
+          }
+          return { ok: true };
+        }
+        case 'table': {
+          if (!Array.isArray(b.columns) || b.columns.length === 0 || !b.columns.every(fenceIsStr)) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${at}.columns must be a non-empty array of strings`);
+          }
+          if (b.rows !== undefined && (!Array.isArray(b.rows) || !b.rows.every(r => Array.isArray(r)))) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${at}.rows must be an array of arrays`);
+          }
+          return { ok: true };
+        }
+        case 'chart':
+          return fenceValidateChart(b, at, warnings);
+        case 'flashcards': {
+          if (!Array.isArray(b.cards)) return fenceFail('ARTIFACT_BAD_PROP', `${at}.cards must be an array`);
+          if (b.cards.length > FENCE_LIMITS.maxCards) {
+            return fenceFail('ARTIFACT_TOO_MANY_CARDS', `${at}.cards has ${b.cards.length}, limit ${FENCE_LIMITS.maxCards}`, 'split into multiple flashcards blocks');
+          }
+          for (const [i, card] of b.cards.entries()) {
+            if (!card || !fenceIsStr(card.question) || !fenceIsStr(card.answer)) {
+              return fenceFail('ARTIFACT_BAD_PROP', `${at}.cards[${i}] needs string question and answer`);
+            }
+          }
+          return { ok: true };
+        }
+        case 'mindmap':
+          return fenceValidateMindmap(b, at);
+        case 'checklist':
+          return fenceValidateChecklist(b, at);
+        case 'options':
+          return fenceValidateOptions(b, at);
+        case 'image':
+          return fenceValidateImage(b, at);
+        case 'svg':
+          return fenceValidateSvg(b, at);
+        case 'divider':
+          return { ok: true };
+        default:
+          return { ok: true };
+      }
+    }
+
+    function fenceValidateChart(b, at, warnings) {
+      if (b.kind !== undefined && !FENCE_CHART_KINDS.includes(b.kind)) {
+        return fenceFail('ARTIFACT_BAD_CHART', `${at}.kind must be one of ${FENCE_CHART_KINDS.join('|')}`);
+      }
+      if (!Array.isArray(b.labels) || b.labels.length === 0) return fenceFail('ARTIFACT_BAD_CHART', `${at}.labels must be a non-empty array`);
+      if (!Array.isArray(b.series) || b.series.length === 0) return fenceFail('ARTIFACT_BAD_CHART', `${at}.series must be a non-empty array`);
+      for (const [i, s] of b.series.entries()) {
+        if (!s || !Array.isArray(s.values) || !s.values.every(v => typeof v === 'number' && Number.isFinite(v))) {
+          return fenceFail('ARTIFACT_BAD_CHART', `${at}.series[${i}].values must be an array of finite numbers`);
+        }
+      }
+      const points = b.labels.length * b.series.length;
+      if (points > FENCE_LIMITS.maxChartPoints) {
+        warnings.push(`${at}: ${points} data points exceed ${FENCE_LIMITS.maxChartPoints}, truncated in the renderer`);
+      }
+      return { ok: true };
+    }
+
+    function fenceValidateMindmap(b, at) {
+      if (b.direction !== undefined && !['horizontal', 'vertical'].includes(b.direction)) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.direction must be horizontal|vertical`);
+      }
+      if (!Array.isArray(b.nodes) || b.nodes.length === 0) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.nodes must be a non-empty array`);
+      }
+      if (b.nodes.length > FENCE_LIMITS.maxMindmapNodes) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.nodes has ${b.nodes.length}, limit ${FENCE_LIMITS.maxMindmapNodes}`);
+      }
+      const ids = new Set();
+      const roots = [];
+      for (const [i, node] of b.nodes.entries()) {
+        const nat = `${at}.nodes[${i}]`;
+        if (!node || typeof node !== 'object') return fenceFail('ARTIFACT_BAD_PROP', `${nat} must be an object`);
+        if (!fenceIsStr(node.id) || node.id.length === 0 || node.id.length > 48) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${nat}.id must be a non-empty string <= 48 chars`);
+        }
+        if (ids.has(node.id)) return fenceFail('ARTIFACT_BAD_PROP', `${nat}.id "${node.id}" is duplicated`);
+        ids.add(node.id);
+        if (!fenceIsStr(node.label) || node.label.length === 0 || node.label.length > FENCE_LIMITS.maxMindmapLabel) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${nat}.label must be a non-empty string <= ${FENCE_LIMITS.maxMindmapLabel} chars`);
+        }
+        if (node.color !== undefined && !FENCE_SEMANTIC_COLORS.includes(node.color)) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${nat}.color must be one of ${FENCE_SEMANTIC_COLORS.join('|')}`);
+        }
+        if (fenceFieldTooLong(node.note, FENCE_LIMITS.maxMindmapNote)) {
+          return fenceFail('ARTIFACT_TOO_LARGE', `${nat}.note exceeds ${FENCE_LIMITS.maxMindmapNote} chars`);
+        }
+        if (node.parent === null || node.parent === undefined) roots.push(node.id);
+        else if (node.parent === node.id) return fenceFail('ARTIFACT_BAD_PROP', `${nat} cannot parent itself`);
+        else if (!fenceIsStr(node.parent)) return fenceFail('ARTIFACT_BAD_PROP', `${nat}.parent must be null or a node id`);
+      }
+      if (roots.length !== 1) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at} must have exactly one root (parent: null), got ${roots.length}`);
+      }
+      const byParent = new Map();
+      for (const node of b.nodes) {
+        if (node.parent === null || node.parent === undefined) continue;
+        if (!ids.has(node.parent)) return fenceFail('ARTIFACT_BAD_PROP', `${at}: parent "${node.parent}" does not exist`);
+        if (!byParent.has(node.parent)) byParent.set(node.parent, []);
+        byParent.get(node.parent).push(node.id);
+      }
+      const seen = new Set();
+      const stack = [roots[0]];
+      while (stack.length) {
+        const id = stack.pop();
+        if (seen.has(id)) continue;
+        seen.add(id);
+        for (const child of byParent.get(id) ?? []) stack.push(child);
+      }
+      if (seen.size !== b.nodes.length) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}: ${b.nodes.length - seen.size} node(s) are unreachable from the root (cycle or orphan)`);
+      }
+      return { ok: true };
+    }
+
+    function fenceValidateChecklist(b, at) {
+      if (!Array.isArray(b.groups) || b.groups.length === 0) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.groups must be a non-empty array`);
+      }
+      if (b.groups.length > FENCE_LIMITS.maxChecklistGroups) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.groups has ${b.groups.length}, limit ${FENCE_LIMITS.maxChecklistGroups}`);
+      }
+      const groupIds = new Set();
+      const itemIds = new Set();
+      let total = 0;
+      for (const [gi, group] of b.groups.entries()) {
+        const gat = `${at}.groups[${gi}]`;
+        if (!group || typeof group !== 'object') return fenceFail('ARTIFACT_BAD_PROP', `${gat} must be an object`);
+        if (!fenceIsStr(group.id) || group.id.length === 0) return fenceFail('ARTIFACT_BAD_PROP', `${gat}.id is required`);
+        if (groupIds.has(group.id)) return fenceFail('ARTIFACT_BAD_PROP', `${gat}.id "${group.id}" is duplicated`);
+        groupIds.add(group.id);
+        if (!fenceIsStr(group.title) || group.title.length === 0) return fenceFail('ARTIFACT_BAD_PROP', `${gat}.title is required`);
+        if (!Array.isArray(group.items) || group.items.length === 0) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${gat}.items must be a non-empty array`);
+        }
+        for (const [ii, item] of group.items.entries()) {
+          const iat = `${gat}.items[${ii}]`;
+          if (!item || typeof item !== 'object') return fenceFail('ARTIFACT_BAD_PROP', `${iat} must be an object`);
+          if (!fenceIsStr(item.id) || item.id.length === 0) return fenceFail('ARTIFACT_BAD_PROP', `${iat}.id is required`);
+          if (itemIds.has(item.id)) return fenceFail('ARTIFACT_BAD_PROP', `${iat}.id "${item.id}" is duplicated across groups`);
+          itemIds.add(item.id);
+          if (!fenceIsStr(item.text) || item.text.length === 0 || item.text.length > FENCE_LIMITS.maxChecklistItemText) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${iat}.text must be a non-empty string <= ${FENCE_LIMITS.maxChecklistItemText} chars`);
+          }
+          if (item.required !== undefined && typeof item.required !== 'boolean') {
+            return fenceFail('ARTIFACT_BAD_PROP', `${iat}.required must be a boolean`);
+          }
+          if (Object.hasOwn(item, 'checked')) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${iat}.checked is not accepted; use initialChecked for a suggested state`);
+          }
+          if (item.initialChecked !== undefined && typeof item.initialChecked !== 'boolean') {
+            return fenceFail('ARTIFACT_BAD_PROP', `${iat}.initialChecked must be a boolean`);
+          }
+          total += 1;
+        }
+      }
+      if (total > FENCE_LIMITS.maxChecklistItems) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at} has ${total} items, limit ${FENCE_LIMITS.maxChecklistItems}`);
+      }
+      return { ok: true };
+    }
+
+    function fenceValidateOptions(b, at) {
+      if (b.mode !== undefined && !['single', 'multiple'].includes(b.mode)) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.mode must be single|multiple`);
+      }
+      if (!Array.isArray(b.options) || b.options.length < 2 || b.options.length > FENCE_LIMITS.maxOptions) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.options must have 2..${FENCE_LIMITS.maxOptions} entries`);
+      }
+      const ids = new Set();
+      for (const [i, opt] of b.options.entries()) {
+        const oat = `${at}.options[${i}]`;
+        if (!opt || typeof opt !== 'object') return fenceFail('ARTIFACT_BAD_PROP', `${oat} must be an object`);
+        if (!fenceIsStr(opt.id) || opt.id.length === 0) return fenceFail('ARTIFACT_BAD_PROP', `${oat}.id is required`);
+        if (ids.has(opt.id)) return fenceFail('ARTIFACT_BAD_PROP', `${oat}.id "${opt.id}" is duplicated`);
+        ids.add(opt.id);
+        if (!fenceIsStr(opt.title) || opt.title.length === 0) return fenceFail('ARTIFACT_BAD_PROP', `${oat}.title is required`);
+        if (fenceFieldTooLong(opt.description, FENCE_LIMITS.maxOptionText)) {
+          return fenceFail('ARTIFACT_TOO_LARGE', `${oat}.description exceeds ${FENCE_LIMITS.maxOptionText} chars`);
+        }
+        for (const key of ['pros', 'cons']) {
+          if (opt[key] === undefined) continue;
+          if (!Array.isArray(opt[key]) || opt[key].length > FENCE_LIMITS.maxOptionList || !opt[key].every(x => fenceIsStr(x) && x.length <= 200)) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${oat}.${key} must be an array of <= ${FENCE_LIMITS.maxOptionList} strings <= 200 chars`);
+          }
+        }
+        if (opt.recommended !== undefined && typeof opt.recommended !== 'boolean') {
+          return fenceFail('ARTIFACT_BAD_PROP', `${oat}.recommended must be a boolean`);
+        }
+        if (Object.hasOwn(opt, 'selected')) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${oat}.selected is not accepted; selection is the user's local state`);
+        }
+      }
+      if (fenceFieldTooLong(b.confirmLabel, 40)) {
+        return fenceFail('ARTIFACT_TOO_LARGE', `${at}.confirmLabel exceeds 40 chars`);
+      }
+      return { ok: true };
+    }
+
+    function fenceCheckImageUrl(value) {
+      if (!fenceIsStr(value) || value.length === 0) return 'must be a non-empty string';
+      let parsed;
+      try {
+        parsed = new URL(value);
+      } catch {
+        return 'is not a valid URL';
+      }
+      if (parsed.protocol !== 'https:') return `must use https:, got "${parsed.protocol}"`;
+      return null;
+    }
+
+    function fenceValidateImage(b, at) {
+      if (b.layout !== undefined && !['grid', 'row'].includes(b.layout)) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.layout must be grid|row`);
+      }
+      if (!Array.isArray(b.images) || b.images.length === 0 || b.images.length > FENCE_LIMITS.maxImages) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.images must have 1..${FENCE_LIMITS.maxImages} entries`);
+      }
+      for (const [i, img] of b.images.entries()) {
+        const iat = `${at}.images[${i}]`;
+        if (!img || typeof img !== 'object') return fenceFail('ARTIFACT_BAD_PROP', `${iat} must be an object`);
+        const badUrl = fenceCheckImageUrl(img.url);
+        if (badUrl) return fenceFail('ARTIFACT_BAD_PROP', `${iat}.url ${badUrl}`);
+        if (!fenceIsStr(img.alt) || img.alt.length === 0) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${iat}.alt is required (accessibility)`);
+        }
+        if (img.pageUrl !== undefined) {
+          const badPage = fenceCheckImageUrl(img.pageUrl);
+          if (badPage) return fenceFail('ARTIFACT_BAD_PROP', `${iat}.pageUrl ${badPage}`);
+        }
+        for (const key of ['caption', 'attribution', 'license']) {
+          if (fenceFieldTooLong(img[key], 200)) return fenceFail('ARTIFACT_TOO_LARGE', `${iat}.${key} exceeds 200 chars`);
+        }
+      }
+      return { ok: true };
+    }
+
+    function fenceValidateSvg(b, at) {
+      if (!Array.isArray(b.viewBox) || b.viewBox.length !== 4 || !b.viewBox.every(v => typeof v === 'number' && Number.isFinite(v))) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.viewBox must be [x, y, width, height] of finite numbers`);
+      }
+      if (b.viewBox[2] <= 0 || b.viewBox[3] <= 0 || b.viewBox[2] > 4000 || b.viewBox[3] > 4000) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.viewBox width/height must be within 1..4000`);
+      }
+      if (!Array.isArray(b.elements) || b.elements.length === 0) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.elements must be a non-empty array`);
+      }
+      if (b.elements.length > FENCE_LIMITS.maxSvgElements) {
+        return fenceFail('ARTIFACT_BAD_PROP', `${at}.elements has ${b.elements.length}, limit ${FENCE_LIMITS.maxSvgElements}`);
+      }
+      for (const [i, el] of b.elements.entries()) {
+        const eat = `${at}.elements[${i}]`;
+        if (!el || typeof el !== 'object') return fenceFail('ARTIFACT_BAD_PROP', `${eat} must be an object`);
+        if (!FENCE_SVG_KINDS.includes(el.type)) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${eat}.type must be one of ${FENCE_SVG_KINDS.join('|')}`);
+        }
+        const allowed = FENCE_SVG_KEYS[el.type];
+        for (const key of Object.keys(el)) {
+          if (key === 'type') continue;
+          if (!allowed.includes(key)) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${eat}.${key} is not allowed on ${el.type} (allowed: ${allowed.join(', ')})`);
+          }
+        }
+        for (const key of allowed) {
+          const v = el[key];
+          if (v === undefined) continue;
+          if (key === 'label' || key === 'text') {
+            if (!fenceIsStr(v) || (key === 'text' && v.length === 0)) return fenceFail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a string`);
+            if (v.length > FENCE_LIMITS.maxSvgText) return fenceFail('ARTIFACT_TOO_LARGE', `${eat}.${key} exceeds ${FENCE_LIMITS.maxSvgText} chars`);
+            continue;
+          }
+          if (key === 'fill' || key === 'stroke') {
+            if (!FENCE_SEMANTIC_COLORS.includes(v) && !FENCE_HEX_COLOR.test(v)) {
+              return fenceFail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a semantic color (${FENCE_SEMANTIC_COLORS.join('|')}) or #hex`);
+            }
+            continue;
+          }
+          if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > FENCE_SVG_COORD_LIMIT) {
+            return fenceFail('ARTIFACT_BAD_PROP', `${eat}.${key} must be a finite number within ±${FENCE_SVG_COORD_LIMIT}`);
+          }
+        }
+        if ((el.type === 'rect' || el.type === 'circle') && (el.width === 0 || el.height === 0 || el.r === 0)) {
+          return fenceFail('ARTIFACT_BAD_PROP', `${eat} dimensions must be > 0`);
+        }
+      }
+      return { ok: true };
+    }
+
+    function fenceNormalizeBlock(b, warnings, index) {
+      if (!b || typeof b !== 'object') return b;
+      if (b.type === 'table' && Array.isArray(b.rows) && b.rows.length > FENCE_LIMITS.maxTableRows) {
+        warnings.push(`blocks[${index}].rows truncated from ${b.rows.length} to ${FENCE_LIMITS.maxTableRows} in the renderer`);
+        return { ...b, rows: b.rows.slice(0, FENCE_LIMITS.maxTableRows) };
+      }
+      if (b.type === 'chart' && Array.isArray(b.labels) && Array.isArray(b.series)) {
+        const perSeries = Math.max(1, Math.floor(FENCE_LIMITS.maxChartPoints / b.series.length));
+        if (b.labels.length > perSeries) {
+          return {
+            ...b,
+            labels: b.labels.slice(0, perSeries),
+            series: b.series.map(s => ({ ...s, values: s.values.slice(0, perSeries) })),
+          };
+        }
+      }
+      return b;
+    }
+
+    // Same contract as artifact-schema.js validateCardFence: ok + normalized
+    // value + warnings, or ok:false with code/message (path inside message).
+    function fenceValidateCard(input) {
+      const warnings = [];
+      const src = Array.isArray(input) ? { blocks: input } : input;
+      if (!src || typeof src !== 'object' || Array.isArray(src)) {
+        return fenceFail('ARTIFACT_BAD_PROP', 'card fence content must be a JSON object or an array of blocks');
+      }
+      let kind = 'document';
+      if (src.kind !== undefined) {
+        if (!FENCE_KINDS.includes(src.kind)) {
+          return fenceFail('ARTIFACT_BAD_PROP', `kind must be one of ${FENCE_KINDS.join('|')}`, `got ${JSON.stringify(src.kind)}`);
+        }
+        kind = src.kind;
+      }
+      let title = '';
+      if (src.title !== undefined) {
+        if (!fenceIsStr(src.title)) return fenceFail('ARTIFACT_BAD_PROP', 'title must be a string');
+        if (src.title.length > FENCE_LIMITS.maxField) return fenceFail('ARTIFACT_TOO_LARGE', `title exceeds ${FENCE_LIMITS.maxField} chars`);
+        title = src.title;
+      }
+      if (!Array.isArray(src.blocks)) {
+        return fenceFail('ARTIFACT_BAD_PROP', 'blocks must be an array');
+      }
+      const bytes = fenceUtf8Length(JSON.stringify(src.blocks));
+      if (bytes > FENCE_LIMITS.maxBytes) {
+        return fenceFail('ARTIFACT_TOO_LARGE', `card blocks are ${bytes} bytes, limit ${FENCE_LIMITS.maxBytes}`, 'split the content into multiple card fences');
+      }
+      if (src.blocks.length > FENCE_LIMITS.maxBlocks) {
+        return fenceFail('ARTIFACT_TOO_MANY_BLOCKS', `blocks=${src.blocks.length} exceeds ${FENCE_LIMITS.maxBlocks}`);
+      }
+      const depth = fenceBlocksDepth(src.blocks);
+      if (depth > FENCE_LIMITS.maxDepth) {
+        return fenceFail('ARTIFACT_BAD_PROP', `nesting depth ${depth} exceeds ${FENCE_LIMITS.maxDepth}`);
+      }
+      for (let i = 0; i < src.blocks.length; i++) {
+        const res = fenceValidateBlock(src.blocks[i], i, warnings);
+        if (!res.ok) return res;
+      }
+      const blocks = src.blocks.map((b, i) => fenceNormalizeBlock(b, warnings, i));
+      const chars = JSON.stringify({ kind, title, blocks }).length;
+      if (chars > FENCE_LIMITS.fenceSoftChars) {
+        warnings.push(`fence body is ${chars} chars, over the ${FENCE_LIMITS.fenceSoftChars}-char streaming budget; consider splitting into multiple fences`);
+      }
+      if (blocks.length > FENCE_LIMITS.fenceSoftBlocks) {
+        warnings.push(`fence has ${blocks.length} blocks, over the ${FENCE_LIMITS.fenceSoftBlocks}-block guidance; a shorter fence streams more reliably`);
+      }
+      return { ok: true, value: { kind, title, blocks }, warnings };
+    }
+    // -------------------- end of inlined schema copy --------------------
 
     // Hand-drawn line icons (original sheet in assets/ui-line-icons.svg).
     // Path data is inlined so the component stays a single self-contained
@@ -990,9 +1481,6 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsa-title', key: 'title' }, String(args.title ?? t('untitled'))),
         h('div', { className: 'dsa-sub', key: 'sub' },
           `${String(args.kind ?? '')} · ${blocks.length} ${t('blocksUnit')}`),
-        typeof args.baseRevision === 'number' && args.baseRevision > 0
-          ? h('span', { className: 'dsa-badge', key: 'rev' }, t('updated', args.baseRevision))
-          : null,
       ];
 
       return h('div', { className: 'dsa-row' },
@@ -1022,32 +1510,35 @@ window.__ModuleLoader__.load({
 
     // A ```card fence goes INSIDE the reply text: prose above and below, and it
     // is part of the message, so folding the execution steps can never take it
-    // away. While the fence is still streaming a quiet note holds its place;
-    // once the JSON parses, the block renderer draws the card.
+    // away. While the fence is still streaming a quiet note holds its place.
+    // Once the JSON parses it MUST pass the inlined schema gate before any
+    // block renderer sees it: there is no path from fence source to card that
+    // skips validation.
     function CardFenceLayer(props) {
       const { code, streaming } = props;
       const raw = typeof code === 'string' ? code : '';
       // Tolerate a fence that arrives with its markers still attached.
       const body = raw.trim().replace(/^```[a-zA-Z]*\n?/, '').replace(/```$/, '').trim();
       const parsed = parse(body);
-      const src = Array.isArray(parsed) ? { blocks: parsed } : parsed;
-      const args = src && Array.isArray(src.blocks)
-        ? {
-            kind: typeof src.kind === 'string' ? src.kind : 'document',
-            title: typeof src.title === 'string' ? src.title : '',
-            blocks: src.blocks,
-            baseRevision: typeof src.baseRevision === 'number' ? src.baseRevision : undefined,
-          }
-        : null;
-      if (!args) {
+      if (parsed === null) {
         if (streaming) return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
         // Keep the failure visible: how much text the renderer actually got
         // tells us whether the host handed over a truncated fence or the JSON
-        // itself is malformed.
+        // itself is malformed. Truncated to a short prefix — never the whole
+        // payload, which could be a large block of model output.
         return h('div', { className: 'dsa-sub' },
           `${t('fenceInvalid')}（收到 ${raw.length} 字符；开头：${body.slice(0, 60)}）`);
       }
-      return h(CardBoundary, null, h(ArtifactCard, { item: { callId: 'fence', args } }));
+      const checked = fenceValidateCard(parsed);
+      if (!checked.ok) {
+        // Schema violations never render as a "best effort" card: the fence
+        // is untrusted input and the failure must be legible, not cosmetic.
+        if (streaming) return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
+        return h('div', { className: 'dsa-card-error', role: 'alert' },
+          h('div', { className: 'dsa-title' }, t('fenceSchemaInvalid')),
+          h('div', { className: 'dsa-sub' }, `${checked.code}: ${checked.message}`));
+      }
+      return h(CardBoundary, null, h(ArtifactCard, { item: { callId: 'fence', args: checked.value } }));
     }
 
     function insertStyles(css) {
