@@ -786,14 +786,14 @@ window.__ModuleLoader__.load({
           const x = el.x ?? 0;
           const y = el.y ?? 0;
           const w = el.width ?? 10;
-          const h = el.height ?? 10;
+          const hgt = el.height ?? 10;
           return h('g', { key: j },
             h('rect', {
-              x, y, width: w, height: h, rx: el.rx ?? 0,
+              x, y, width: w, height: hgt, rx: el.rx ?? 0,
               fill: svgColor(el.fill, 'rgba(128,128,128,.08)'), stroke,
             }),
             el.label ? h('text', {
-              x: x + w / 2, y: y + h / 2, textAnchor: 'middle',
+              x: x + w / 2, y: y + hgt / 2, textAnchor: 'middle',
               dominantBaseline: 'central', fontSize: 12, fill: labelFill,
             }, String(el.label)) : null);
         }
