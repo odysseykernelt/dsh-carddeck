@@ -24,7 +24,12 @@ const CALLOUT_TONES = ['info', 'success', 'warning', 'danger']
 const CHART_KINDS = ['bar', 'line']
 
 function fail(code, message, hint) {
-  return { ok: false, code, message, hint, warnings: [] }
+  // Every field must be lossless JSON: an `undefined` value would make the
+  // tool output non-serializable ("value is not lossless JSON"), which reads
+  // as "the card tool is broken" instead of a retryable validation error.
+  const out = { ok: false, code, message, warnings: [] }
+  if (hint !== undefined) out.hint = hint
+  return out
 }
 
 function utf8Length(text) {
