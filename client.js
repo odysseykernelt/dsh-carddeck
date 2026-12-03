@@ -737,9 +737,11 @@ window.__ModuleLoader__.load({
       if (!Array.isArray(src.blocks)) {
         return fenceFail('ARTIFACT_BAD_PROP', 'blocks must be an array');
       }
-      const bytes = fenceUtf8Length(JSON.stringify(src.blocks));
+      // Same budget as artifact-schema.js: the WHOLE normalized card
+      // (kind + title + blocks) counts against 48 KB.
+      const bytes = fenceUtf8Length(JSON.stringify({ kind, title, blocks: src.blocks }));
       if (bytes > FENCE_LIMITS.maxBytes) {
-        return fenceFail('ARTIFACT_TOO_LARGE', `card blocks are ${bytes} bytes, limit ${FENCE_LIMITS.maxBytes}`, 'split the content into multiple card fences');
+        return fenceFail('ARTIFACT_TOO_LARGE', `card is ${bytes} bytes, limit ${FENCE_LIMITS.maxBytes}`, 'split the content into multiple card fences');
       }
       if (src.blocks.length > FENCE_LIMITS.maxBlocks) {
         return fenceFail('ARTIFACT_TOO_MANY_BLOCKS', `blocks=${src.blocks.length} exceeds ${FENCE_LIMITS.maxBlocks}`);

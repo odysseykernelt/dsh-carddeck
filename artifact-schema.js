@@ -507,10 +507,12 @@ export function validateCardFence(input) {
     return fail('ARTIFACT_BAD_PROP', 'blocks must be an array')
   }
 
-  // Hard gates first, cheap before deep: size, count, depth.
-  const bytes = utf8Length(JSON.stringify(src.blocks))
+  // Hard gates first, cheap before deep. The 48 KB budget covers the WHOLE
+  // normalized card (kind + title + blocks), matching the README promise —
+  // title alone can add up to maxField chars on top of the blocks.
+  const bytes = utf8Length(JSON.stringify({ kind, title, blocks: src.blocks }))
   if (bytes > LIMITS.maxBytes) {
-    return fail('ARTIFACT_TOO_LARGE', `card blocks are ${bytes} bytes, limit ${LIMITS.maxBytes}`, 'split the content into multiple card fences')
+    return fail('ARTIFACT_TOO_LARGE', `card is ${bytes} bytes, limit ${LIMITS.maxBytes}`, 'split the content into multiple card fences')
   }
   if (src.blocks.length > LIMITS.maxBlocks) {
     return fail('ARTIFACT_TOO_MANY_BLOCKS', `blocks=${src.blocks.length} exceeds ${LIMITS.maxBlocks}`)

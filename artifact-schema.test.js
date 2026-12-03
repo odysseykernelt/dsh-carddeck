@@ -160,6 +160,41 @@ test('chart boundaries: series cap, label/value length match, 60/61 points, non-
   }
 })
 
+test('48KB budget covers the whole normalized card (kind + title + blocks), UTF-8 counted', () => {
+  // helper: N text blocks of 5000 chars each (under the 6000 per-text cap)
+  const texts = (n, ch) => Array.from({ length: n }, () => ({ type: 'text', text: ch.repeat(5000) }))
+
+  // blocks alone under the cap, title pushes the card over
+  const big = validateCardFence(base({
+    title: 'T'.repeat(4000),
+    blocks: texts(10, 'x'),
+  }))
+  assert.equal(big.ok, false)
+  assert.equal(big.code, 'ARTIFACT_TOO_LARGE')
+  assert.match(big.message, /^card is \d+ bytes/) // whole card, not just blocks
+
+  // multibyte counting: 11000 emoji are 44000 UTF-8 bytes (JS length only
+  // 11000), plus 10KB of ASCII text crosses the 48KB line
+  const emoji = validateCardFence(base({
+    title: '🎯'.repeat(11000),
+    blocks: texts(2, 'y'),
+  }))
+  assert.equal(emoji.ok, false)
+  assert.equal(emoji.code, 'ARTIFACT_TOO_LARGE')
+
+  // same ASCII volume, short emoji title: back under the cap and accepted
+  const okCard = validateCardFence(base({
+    title: '🎯'.repeat(100),
+    blocks: texts(2, 'y'),
+  }))
+  assert.equal(okCard.ok, true)
+
+  // bare-array shorthand normalizes kind/title before the byte check
+  const shorthand = validateCardFence(texts(10, 'z'))
+  assert.equal(shorthand.ok, false)
+  assert.equal(shorthand.code, 'ARTIFACT_TOO_LARGE')
+})
+
 const MINDMAP_OK = {
   type: 'mindmap', title: '流程', direction: 'horizontal',
   nodes: [
