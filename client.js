@@ -727,6 +727,13 @@ window.__ModuleLoader__.load({
       if (!src || typeof src !== 'object' || Array.isArray(src)) {
         return fenceFail('ARTIFACT_BAD_PROP', 'card fence content must be a JSON object or an array of blocks');
       }
+      // Same rule as artifact-schema.js: exactly three top-level fields,
+      // unknown ones reject (unknown BLOCK types still degrade per block).
+      for (const key of Object.keys(src)) {
+        if (key !== 'kind' && key !== 'title' && key !== 'blocks') {
+          return fenceFail('ARTIFACT_BAD_PROP', `unknown top-level field "${key}" (allowed: kind, title, blocks)`);
+        }
+      }
       let kind = 'document';
       if (src.kind !== undefined) {
         if (!FENCE_KINDS.includes(src.kind)) {

@@ -1,0 +1,24 @@
+{
+  "cases": [
+    { "name": "valid-minimal", "input": { "blocks": [{ "type": "text", "text": "hi" }] }, "expected": { "ok": true } },
+    { "name": "array-shorthand", "input": [{ "type": "divider" }], "expected": { "ok": true } },
+    { "name": "missing-blocks", "input": { "title": "x" }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "bad-kind", "input": { "kind": "slides", "blocks": [] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "title-not-string", "input": { "kind": "document", "title": 42, "blocks": [] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "unknown-top-level-field", "input": { "blocks": [{ "type": "divider" }], "wat": 1 }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "unknown-block-type-degrades", "input": { "blocks": [{ "type": "mystery", "foo": 1 }, { "type": "text", "text": "ok" }] }, "expected": { "ok": true, "warnings": 1 } },
+    { "name": "chart-length-mismatch", "input": { "blocks": [{ "type": "chart", "kind": "line", "labels": ["a"], "series": [{ "name": "s", "values": [1, 2] }] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_CHART" } },
+    { "name": "chart-series-over-cap", "input": { "blocks": [{ "type": "chart", "labels": ["a"], "series": [
+      { "name": "s1", "values": [1] }, { "name": "s2", "values": [1] }, { "name": "s3", "values": [1] },
+      { "name": "s4", "values": [1] }, { "name": "s5", "values": [1] }
+    ] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_CHART" } },
+    { "name": "chart-non-finite-value", "input": { "blocks": [{ "type": "chart", "labels": ["a", "b"], "series": [{ "name": "s", "values": [1, 2] }] }] }, "_note": "values replaced at runtime with NaN for both validators", "expected": { "ok": false, "code": "ARTIFACT_BAD_CHART", "runtime": "chart-nan" } },
+    { "name": "table-rows-truncated", "input": { "blocks": [{ "type": "table", "columns": ["a", "b"], "rows": [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]] }] }, "expected": { "ok": true, "warnings": 1, "runtime": "table-slice" } },
+    { "name": "svg-negative-width", "input": { "blocks": [{ "type": "svg", "viewBox": [0, 0, 100, 100], "elements": [{ "type": "rect", "x": 0, "y": 0, "width": -10, "height": 10 }] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "svg-negative-radius", "input": { "blocks": [{ "type": "svg", "viewBox": [0, 0, 100, 100], "elements": [{ "type": "circle", "cx": 10, "cy": 10, "r": -5 }] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "svg-hex-4-digit", "input": { "blocks": [{ "type": "svg", "viewBox": [0, 0, 100, 100], "elements": [{ "type": "rect", "x": 0, "y": 0, "width": 5, "height": 5, "fill": "#ff88" }] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "svg-hex-8-digit", "input": { "blocks": [{ "type": "svg", "viewBox": [0, 0, 100, 100], "elements": [{ "type": "rect", "x": 0, "y": 0, "width": 5, "height": 5, "fill": "#ff8800ff" }] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "checklist-prefilled-checked", "input": { "blocks": [{ "type": "checklist", "groups": [{ "id": "g", "title": "g", "items": [{ "id": "i", "text": "t", "checked": true }] }] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } },
+    { "name": "options-prefilled-selected", "input": { "blocks": [{ "type": "options", "options": [{ "id": "a", "title": "A", "selected": true }, { "id": "b", "title": "B" }] }] }, "expected": { "ok": false, "code": "ARTIFACT_BAD_PROP" } }
+  ]
+}

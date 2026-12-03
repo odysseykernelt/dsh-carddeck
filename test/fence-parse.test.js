@@ -7,6 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { validateCardFence } from '../artifact-schema.js'
 
 const CLIENT_SRC = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
@@ -77,12 +78,20 @@ function makeSandbox(react) {
 }
 
 // Load the bundle, run its factory, execute apply() against fake services and
-// return the registered fence components keyed by fence language.
+// return the registered fence components keyed by fence language. A test-only
+// patch injects the gate export INSIDE the factory scope (fenceValidateCard is
+// closured there, invisible at script top level); the shipping source file is
+// untouched.
 function loadPlugin() {
   const react = makeReactStub()
   const { sandbox, captured } = makeSandbox(react)
+  const anchor = "    return {\n      inject: ['slots', 'locale'],";
+  const patched = CLIENT_SRC.replace(anchor,
+    "    window.__dsaGate = typeof fenceValidateCard === 'function' ? fenceValidateCard : null;\n" + anchor);
+  assert.notEqual(patched, CLIENT_SRC, 'factory return anchor not found — update the gate export patch');
+  const src = patched + '\n;void window.__dsaGate;';
   // eslint-disable-next-line no-new-func -- deliberate: evaluate as classic script
-  new Function('window', 'document', 'console', 'URL', 'TextEncoder', 'setInterval', 'clearInterval', CLIENT_SRC)(
+  new Function('window', 'document', 'console', 'URL', 'TextEncoder', 'setInterval', 'clearInterval', src)(
     sandbox.window, undefined, console, URL, TextEncoder, sandbox.setInterval, sandbox.clearInterval,
   )
   assert.equal(typeof captured.factory, 'function', 'client.js must register via window.__ModuleLoader__.load')
@@ -100,7 +109,12 @@ function loadPlugin() {
     },
   }
   plugin.apply(ctx)
-  return { fence: injected.get('card'), fenceArtifact: injected.get('artifact'), react }
+  return {
+    fence: injected.get('card'),
+    fenceArtifact: injected.get('artifact'),
+    react,
+    gate: sandbox.window.__dsaGate,
+  }
 }
 
 // --- tree helpers -------------------------------------------------------
@@ -177,7 +191,7 @@ function render(fenceComp, code, streaming = false) {
   return renderDeep(fenceComp({ code, streaming }))
 }
 
-const { fence, fenceArtifact, react } = loadPlugin()
+const { fence, fenceArtifact, react, gate } = loadPlugin()
 activeReact = react
 
 // --- registration (MD scenario 10 partial: only our languages exist) ----
@@ -320,4 +334,36 @@ test('client.js FENCE_LIMITS stays in sync with artifact-schema.js LIMITS', () =
   const clientLimits = extract(CLIENT_SRC, 'FENCE_LIMITS')
   assert.deepEqual(clientLimits, schemaLimits,
     'client.js inlined gate drifted from artifact-schema.js — port the change to both')
+})
+
+// --- behavioral drift guard: shared fixtures through BOTH validators ------
+const FIXTURES = JSON.parse(fs.readFileSync(new URL('./fixtures.json', import.meta.url), 'utf8')).cases
+
+test('schema and client gate agree on every shared fixture (ok / code / warnings / value)', () => {
+  assert.equal(typeof gate, 'function', 'client gate was not exposed by the harness')
+  for (const fx of FIXTURES) {
+    const input = structuredClone(fx.input)
+    if (fx.expected.runtime === 'chart-nan') {
+      input.blocks[0].series[0].values = [1, NaN]
+    }
+    if (fx.expected.runtime === 'table-slice') {
+      // Fixture carries a small placeholder table; grow it past the cap so the
+      // parity check exercises the renderer-facing truncation value too.
+      input.blocks[0].rows = Array.from({ length: 250 }, (_, i) => [i, i])
+    }
+    const a = validateCardFence(input)
+    const b = gate(input)
+    assert.equal(a.ok, fx.expected.ok, `${fx.name}: schema ok mismatch`)
+    assert.equal(b.ok, a.ok, `${fx.name}: client ok differs from schema`)
+    if (!fx.expected.ok) {
+      assert.equal(a.code, fx.expected.code, `${fx.name}: schema error code`)
+      assert.equal(b.code, a.code, `${fx.name}: client error code differs from schema`)
+    } else {
+      if (fx.expected.warnings !== undefined) {
+        assert.equal((a.warnings ?? []).length, fx.expected.warnings, `${fx.name}: schema warning count`)
+      }
+      assert.deepEqual(b.warnings ?? [], a.warnings ?? [], `${fx.name}: client warnings differ from schema`)
+      assert.equal(JSON.stringify(b.value), JSON.stringify(a.value), `${fx.name}: normalized value differs from schema`)
+    }
+  }
 })

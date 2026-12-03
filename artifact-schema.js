@@ -500,6 +500,14 @@ export function validateCardFence(input) {
   if (!src || typeof src !== 'object' || Array.isArray(src)) {
     return fail('ARTIFACT_BAD_PROP', 'card fence content must be a JSON object or an array of blocks')
   }
+  // Top-level surface is exactly three fields; anything else is a model typo
+  // or stale protocol residue and fails with the name in the message.
+  // (Unknown BLOCK types degrade — that compatibility lives per block.)
+  for (const key of Object.keys(src)) {
+    if (key !== 'kind' && key !== 'title' && key !== 'blocks') {
+      return fail('ARTIFACT_BAD_PROP', `unknown top-level field "${key}" (allowed: kind, title, blocks)`)
+    }
+  }
 
   let kind = 'document'
   if (src.kind !== undefined) {
