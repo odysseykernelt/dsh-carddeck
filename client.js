@@ -215,6 +215,8 @@ window.__ModuleLoader__.load({
         openImage: '来源',
         imageFailed: '图片加载失败',
         licenseUnknown: '许可未确认',
+        fenceStreaming: '卡片生成中…',
+        fenceInvalid: '卡片 JSON 不合法，按原始代码显示',
       },
       en: {
         untitled: 'Untitled artifact',
@@ -244,6 +246,8 @@ window.__ModuleLoader__.load({
         openImage: 'Source',
         imageFailed: 'Image failed to load',
         licenseUnknown: 'License unconfirmed',
+        fenceStreaming: 'Building card…',
+        fenceInvalid: 'Card JSON is invalid; showing the raw fence',
       },
     };
 
@@ -1012,6 +1016,30 @@ window.__ModuleLoader__.load({
       return h(ArtifactCard, { item: { callId, args } });
     }
 
+    // Second way in: a ```card fence goes INSIDE the final reply text, so it
+    // lands in the conversation area with prose above and below, and streams
+    // as part of the answer instead of a step that collapses after the turn.
+    // While the fence is still streaming a quiet note holds its place; once
+    // the JSON parses, the same block renderer draws the card.
+    function CardFenceLayer(props) {
+      const { code, streaming, children } = props;
+      const parsed = parse(code);
+      const src = Array.isArray(parsed) ? { blocks: parsed } : parsed;
+      const args = src && Array.isArray(src.blocks)
+        ? {
+            kind: typeof src.kind === 'string' ? src.kind : 'document',
+            title: typeof src.title === 'string' ? src.title : '',
+            blocks: src.blocks,
+            baseRevision: typeof src.baseRevision === 'number' ? src.baseRevision : undefined,
+          }
+        : null;
+      if (!args) {
+        if (streaming) return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
+        return children ?? h('div', { className: 'dsa-sub' }, t('fenceInvalid'));
+      }
+      return h(ArtifactCard, { item: { callId: 'fence', args } });
+    }
+
     function insertStyles(css) {
       const node = document.createElement('style');
       node.textContent = css;
@@ -1044,6 +1072,17 @@ window.__ModuleLoader__.load({
           ));
         } catch (error) {
           console.error('[dsh-carddeck] tool.call.toolview unavailable:', error);
+        }
+
+        // Fence route: markdown text can carry small cards inline, so one
+        // reply can be prose → card → prose → card without any tool step.
+        try {
+          ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register(
+            { name: 'conversation.chat.markdown.fence', key: 'card', id: 'dsh-carddeck/fence/card', locale: NS },
+            CardFenceLayer,
+          ));
+        } catch (error) {
+          console.error('[dsh-carddeck] markdown.fence unavailable:', error);
         }
       },
     };
