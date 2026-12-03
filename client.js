@@ -1006,8 +1006,11 @@ window.__ModuleLoader__.load({
     // away. While the fence is still streaming a quiet note holds its place;
     // once the JSON parses, the block renderer draws the card.
     function CardFenceLayer(props) {
-      const { code, streaming, children } = props;
-      const parsed = parse(code);
+      const { code, streaming } = props;
+      const raw = typeof code === 'string' ? code : '';
+      // Tolerate a fence that arrives with its markers still attached.
+      const body = raw.trim().replace(/^```[a-zA-Z]*\n?/, '').replace(/```$/, '').trim();
+      const parsed = parse(body);
       const src = Array.isArray(parsed) ? { blocks: parsed } : parsed;
       const args = src && Array.isArray(src.blocks)
         ? {
@@ -1019,7 +1022,11 @@ window.__ModuleLoader__.load({
         : null;
       if (!args) {
         if (streaming) return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
-        return children ?? h('div', { className: 'dsa-sub' }, t('fenceInvalid'));
+        // Keep the failure visible: how much text the renderer actually got
+        // tells us whether the host handed over a truncated fence or the JSON
+        // itself is malformed. The raw block stays one click away.
+        return h('div', { className: 'dsa-sub' },
+          `${t('fenceInvalid')}（收到 ${raw.length} 字符，解析失败）`);
       }
       return h(ArtifactCard, { item: { callId: 'fence', args } });
     }
