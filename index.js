@@ -368,7 +368,7 @@ kind 只有三个合法值：
 - 单 text：6000 字符。
 - 嵌套深度：4。
 - table：200 行。
-- chart：60 个数据点。
+- chart：最多 4 条 series；labels 与每条 series.values 长度必须一致；共 60 个数据点，超了截断并警告。
 - flashcards：40 张。
 - mindmap：48 个节点。
 - checklist：12 组，共 80 项。

@@ -91,7 +91,8 @@ Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 | 文本块 | 6000 字符 | 拒绝 |
 | 单字符串字段 | 12000 字符 | 拒绝 |
 | table 行数 | 200 | 截断 + 警告 |
-| chart 数据点 | 60 | 截断 + 警告 |
+| chart 数据点 | 60（labels × series，labels 与每条 values 长度必须一致） | 截断 + 警告 |
+| chart series 数量 | 4 | 拒绝 |
 | flashcards 张数 | 40 | 拒绝 |
 | mindmap 节点 | 48（唯一根、无环、无孤儿） | 拒绝 |
 | checklist 组 × 项 | 12 组 × 共 80 项 | 拒绝 |

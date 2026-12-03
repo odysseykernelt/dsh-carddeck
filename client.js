@@ -282,6 +282,7 @@ window.__ModuleLoader__.load({
       maxText: 6000,
       maxTableRows: 200,
       maxChartPoints: 60,
+      maxChartSeries: 4,
       maxCards: 40,
       maxField: 12000,
       maxMindmapNodes: 48,
@@ -441,9 +442,15 @@ window.__ModuleLoader__.load({
       }
       if (!Array.isArray(b.labels) || b.labels.length === 0) return fenceFail('ARTIFACT_BAD_CHART', `${at}.labels must be a non-empty array`);
       if (!Array.isArray(b.series) || b.series.length === 0) return fenceFail('ARTIFACT_BAD_CHART', `${at}.series must be a non-empty array`);
+      if (b.series.length > FENCE_LIMITS.maxChartSeries) {
+        return fenceFail('ARTIFACT_BAD_CHART', `${at}.series has ${b.series.length}, limit ${FENCE_LIMITS.maxChartSeries}`);
+      }
       for (const [i, s] of b.series.entries()) {
         if (!s || !Array.isArray(s.values) || !s.values.every(v => typeof v === 'number' && Number.isFinite(v))) {
           return fenceFail('ARTIFACT_BAD_CHART', `${at}.series[${i}].values must be an array of finite numbers`);
+        }
+        if (s.values.length !== b.labels.length) {
+          return fenceFail('ARTIFACT_BAD_CHART', `${at}.series[${i}].values has ${s.values.length} entries but labels has ${b.labels.length}; lengths must match`);
         }
       }
       const points = b.labels.length * b.series.length;
@@ -690,12 +697,16 @@ window.__ModuleLoader__.load({
         return { ...b, rows: b.rows.slice(0, FENCE_LIMITS.maxTableRows) };
       }
       if (b.type === 'chart' && Array.isArray(b.labels) && Array.isArray(b.series)) {
-        const perSeries = Math.max(1, Math.floor(FENCE_LIMITS.maxChartPoints / b.series.length));
-        if (b.labels.length > perSeries) {
+        // Same rule as artifact-schema.js normalizeBlock: slice labels and
+        // every values array to floor(maxChartPoints / series.length).
+        const perSeries = Math.max(1, Math.floor(FENCE_LIMITS.maxChartPoints / Math.max(1, b.series.length)));
+        const over = b.labels.length > perSeries
+          || b.series.some(s => Array.isArray(s.values) && s.values.length > perSeries);
+        if (over) {
           return {
             ...b,
             labels: b.labels.slice(0, perSeries),
-            series: b.series.map(s => ({ ...s, values: s.values.slice(0, perSeries) })),
+            series: b.series.map(s => ({ ...s, values: Array.isArray(s.values) ? s.values.slice(0, perSeries) : s.values })),
           };
         }
       }
@@ -889,11 +900,13 @@ window.__ModuleLoader__.load({
     function ChartBlock({ b, i }) {
       const rawLabels = Array.isArray(b.labels) ? b.labels.map(String) : [];
       const rawSeries = Array.isArray(b.series) ? b.series : [];
-      // Same cap as artifact-schema.js: total points <= 60, evaluated client
-      // side because the persisted arguments are never rewritten by the host.
-      const perSeries = Math.max(1, Math.floor(60 / Math.max(1, rawSeries.length)));
+      // The gate already normalized this block; the same rule is applied
+      // again here as defense in depth (persisted arguments are never
+      // rewritten by the host), so both sides share one formula and one cap.
+      const perSeries = Math.max(1, Math.floor(FENCE_LIMITS.maxChartPoints / Math.max(1, rawSeries.length)));
       const labels = rawLabels.slice(0, perSeries);
-      const series = rawSeries.map(s => ({ ...s, values: (s.values ?? []).slice(0, perSeries) }));
+      const series = rawSeries.slice(0, FENCE_LIMITS.maxChartSeries)
+        .map(s => ({ ...s, values: (s.values ?? []).slice(0, perSeries) }));
       if (!labels.length || !series.length) {
         return h('div', { className: 'dsa-sub' }, 'chart: no data');
       }

@@ -114,6 +114,52 @@ test('fence soft budget (USAGE guidance) warns but never rejects', () => {
   assert.ok(long.warnings.some((w) => /streaming budget/.test(w)))
 })
 
+test('chart boundaries: series cap, label/value length match, 60/61 points, non-finite values', () => {
+  const mk = (labels, series, kind = 'line') => base({ blocks: [{ type: 'chart', kind, labels, series }] })
+
+  // 1 label + 100 values / 100 labels + 1 value: length mismatch rejects
+  const res = validateCardFence(mk(['a'], [{ name: 's', values: Array.from({ length: 100 }, () => 1) }]))
+  assert.equal(res.ok, false)
+  assert.equal(res.code, 'ARTIFACT_BAD_CHART')
+  assert.match(res.message, /lengths must match/)
+  const res2 = validateCardFence(mk(Array.from({ length: 100 }, (_, i) => `l${i}`), [{ name: 's', values: [1] }]))
+  assert.equal(res2.ok, false)
+  assert.equal(res2.code, 'ARTIFACT_BAD_CHART')
+
+  // over the series cap rejects; exactly at the cap passes
+  const many = validateCardFence(mk(['a'], Array.from({ length: LIMITS.maxChartSeries + 1 }, (_, k) => ({ name: `s${k}`, values: [1] }))))
+  assert.equal(many.ok, false)
+  assert.match(many.message, /limit 4/)
+  const atCap = validateCardFence(mk(['a', 'b'], Array.from({ length: LIMITS.maxChartSeries }, (_, k) => ({ name: `s${k}`, values: [1, 2] }))))
+  assert.equal(atCap.ok, true)
+
+  // 60 points exact: no truncation warning; 61 points: warning + normalized to 60
+  const sixty = validateCardFence(mk(
+    Array.from({ length: 15 }, (_, i) => `l${i}`),
+    Array.from({ length: 4 }, (_, k) => ({ name: `s${k}`, values: Array.from({ length: 15 }, () => k) })),
+  ))
+  assert.equal(sixty.ok, true)
+  assert.deepEqual(sixty.warnings, [])
+  // exactly one point over the cap: 61 labels in a single series
+  const sixtyOne = validateCardFence(mk(
+    Array.from({ length: 61 }, (_, i) => `l${i}`),
+    [{ name: 's', values: Array.from({ length: 61 }, () => 1) }],
+  ))
+  assert.equal(sixtyOne.ok, true)
+  assert.ok(sixtyOne.warnings.some((w) => /exceed/.test(w)))
+  assert.equal(sixtyOne.value.blocks[0].labels.length, 60)
+  assert.equal(sixtyOne.value.blocks[0].series[0].values.length, 60)
+
+  // NaN / Infinity / -Infinity in any series rejects (bar and line alike)
+  for (const bad of [NaN, Infinity, -Infinity]) {
+    for (const kind of ['bar', 'line']) {
+      const r = validateCardFence(mk(['a', 'b'], [{ name: 's', values: [1, bad] }], kind))
+      assert.equal(r.ok, false)
+      assert.equal(r.code, 'ARTIFACT_BAD_CHART')
+    }
+  }
+})
+
 const MINDMAP_OK = {
   type: 'mindmap', title: '流程', direction: 'horizontal',
   nodes: [
