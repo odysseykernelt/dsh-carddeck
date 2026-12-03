@@ -6,7 +6,7 @@
 
 Artifact 行卡片：文档、表格、图表、闪卡、清单、方案选择、思维图、示意图与配图，作为对话里的可交互 artifact 渲染。
 
-![dsh-carddeck 预览](https://github.com/odysseykernelt/dsh-carddeck/raw/main/docs/preview.png)
+![dsh-carddeck 在 DSH 会话里渲染两张卡、15 种 block 的动图预览](https://github.com/odysseykernelt/dsh-carddeck/raw/main/docs/preview.gif)
 
 ## 原理
 
@@ -114,6 +114,19 @@ options 不接受预填的 `selected`。图标来自原创手绘线性图标集
 node artifact-schema.test.js        # 校验器正反例（13 例）
 node test/fence-parse.test.js       # 围栏解析/流式 + drift-guard（13 例）
 ```
+
+## 预览图
+
+`docs/preview.gif` 由本地 harness 录制：装载真实的 `client.js` 围栏渲染器，套一层复刻的 DSH 会话外壳，
+两张卡共 15 种 block，全部 demo 数据（不含任何真实会话内容）。
+
+```bash
+node tools/preview/capture.mjs --dsf 1 --interval 50 --total 7600
+node tools/preview/build-gif.mjs 1280 224
+```
+
+需要 Edge/Chrome 与 `ffmpeg`。受限沙箱里 Chromium 起不来（命名管道被拒）：可先在宿主 shell
+起一个带 `--remote-debugging-port=9334` 的 Edge，再用 `capture.mjs --attach 1 --port 9334` 连上去。
 
 ## 宿主兼容与已知限制
 
