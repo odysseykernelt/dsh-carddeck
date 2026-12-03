@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Original hand-drawn monochrome UI icon sheet</title>
+  <desc>Sixteen simple black outline icons on a transparent background, arranged in a four by four grid.</desc>
+  <defs>
+    <style>
+      .i{fill:none;stroke:#111;stroke-width:4.2;stroke-linecap:round;stroke-linejoin:round}
+      .d{fill:#111;stroke:none}
+    </style>
+  </defs>
+  <!-- Cat -->
+  <g class="i" transform="translate(0 0)">
+    <path d="M18 27 17 10 31 19 Q40 16 49 19 L63 10 62 28 Q68 38 64 49 Q58 62 40 62 Q22 62 16 49 Q12 38 18 27Z"/>
+    <path d="M29 39h.5M51 39h.5M34 48q6 5 12 0M40 44v3"/>
+  </g>
+  <!-- Heart -->
+  <g class="i" transform="translate(128 0)">
+    <path d="M40 61 15 37 Q5 25 16 15 Q28 5 40 21 Q52 5 64 15 Q75 25 65 37Z"/>
+  </g>
+  <!-- Star -->
+  <g class="i" transform="translate(256 0)">
+    <path d="m40 8 9 21 23 2-18 15 6 23-20-13-20 13 6-23L8 31l23-2Z"/>
+  </g>
+  <!-- Bell -->
+  <g class="i" transform="translate(384 0)">
+    <path d="M17 50h46q-8-9-8-23a15 15 0 0 0-30 0q0 14-8 23Z"/>
+    <path d="M33 58q7 8 14 0M40 8V4"/>
+  </g>
+  <!-- Home -->
+  <g class="i" transform="translate(0 128)">
+    <path d="m8 32 32-25 32 25M16 29v39h48V29M32 68V46h16v22"/>
+  </g>
+  <!-- Folder -->
+  <g class="i" transform="translate(128 128)">
+    <path d="M9 20h25l7 8h30v35H9Z"/>
+    <path d="M9 28h62"/>
+  </g>
+  <!-- Search -->
+  <g class="i" transform="translate(256 128)">
+    <circle cx="34" cy="31" r="20"/><path d="m49 46 17 17"/>
+  </g>
+  <!-- Settings -->
+  <g class="i" transform="translate(384 128)">
+    <circle cx="40" cy="40" r="11"/>
+    <path d="M40 7v8M40 65v8M7 40h8M65 40h8M17 17l6 6M57 57l6 6M63 17l-6 6M23 57l-6 6"/>
+    <circle cx="40" cy="40" r="25"/>
+  </g>
+  <!-- Play -->
+  <g class="i" transform="translate(0 256)">
+    <path d="M24 13q-5-3-5 4v46q0 7 6 3l39-23q6-4 0-8Z"/>
+  </g>
+  <!-- Pause -->
+  <g class="i" transform="translate(128 256)">
+    <rect x="19" y="12" width="14" height="56" rx="4"/><rect x="47" y="12" width="14" height="56" rx="4"/>
+  </g>
+  <!-- Check -->
+  <g class="i" transform="translate(256 256)">
+    <circle cx="40" cy="40" r="31"/><path d="m23 40 11 12 24-27"/>
+  </g>
+  <!-- Warning -->
+  <g class="i" transform="translate(384 256)">
+    <path d="M40 8 72 66H8Z"/><path d="M40 28v18M40 56h.5"/>
+  </g>
+  <!-- Pencil -->
+  <g class="i" transform="translate(0 384)">
+    <path d="m17 57 5-18L54 7l13 13-32 32Z"/><path d="m49 12 13 13M17 57l18-5"/>
+  </g>
+  <!-- Lock -->
+  <g class="i" transform="translate(128 384)">
+    <rect x="14" y="33" width="52" height="37" rx="6"/><path d="M25 33V22a15 15 0 0 1 30 0v11M40 46v11"/>
+  </g>
+  <!-- Eye -->
+  <g class="i" transform="translate(256 384)">
+    <path d="M7 40q13-23 33-23t33 23Q60 63 40 63T7 40Z"/><circle cx="40" cy="40" r="9"/>
+  </g>
+  <!-- Pin -->
+  <g class="i" transform="translate(384 384)">
+    <path d="M40 72S16 44 16 29a24 24 0 1 1 48 0C64 44 40 72 40 72Z"/><circle cx="40" cy="29" r="8"/>
+  </g>
+</svg>
