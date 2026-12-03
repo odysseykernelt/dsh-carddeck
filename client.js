@@ -1529,12 +1529,17 @@ window.__ModuleLoader__.load({
     // skips validation.
     function CardFenceLayer(props) {
       const { code, streaming } = props;
+      // An unclosed fence is never a card yet — the JSON may look complete
+      // while the model is still writing. Only a closed fence (streaming
+      // false) gets parsed, validated and rendered.
+      if (streaming) {
+        return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
+      }
       const raw = typeof code === 'string' ? code : '';
       // Tolerate a fence that arrives with its markers still attached.
       const body = raw.trim().replace(/^```[a-zA-Z]*\n?/, '').replace(/```$/, '').trim();
       const parsed = parse(body);
       if (parsed === null) {
-        if (streaming) return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
         // Keep the failure visible: how much text the renderer actually got
         // tells us whether the host handed over a truncated fence or the JSON
         // itself is malformed. Truncated to a short prefix — never the whole
@@ -1546,7 +1551,6 @@ window.__ModuleLoader__.load({
       if (!checked.ok) {
         // Schema violations never render as a "best effort" card: the fence
         // is untrusted input and the failure must be legible, not cosmetic.
-        if (streaming) return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
         return h('div', { className: 'dsa-card-error', role: 'alert' },
           h('div', { className: 'dsa-title' }, t('fenceSchemaInvalid')),
           h('div', { className: 'dsa-sub' }, `${checked.code}: ${checked.message}`));
