@@ -207,6 +207,7 @@ window.__ModuleLoader__.load({
         masteredNote: '已掌握 %s/%s 张 · 仅在当前页面有效，重开后重置',
         flipHint: '点击或按空格翻面',
         fenceSchemaInvalid: '卡片数据不符合协议',
+        warningsBadge: '%s 条警告',
         required: '必做',
         checklistProgress: '%s/%s 完成',
         localStateNote: '勾选与选择仅保留在当前页面，刷新或重开后重置',
@@ -238,6 +239,7 @@ window.__ModuleLoader__.load({
         masteredNote: '%s/%s mastered · only for this page, resets on reload',
         flipHint: 'Click or press Space to flip',
         fenceSchemaInvalid: 'Card data does not match the protocol',
+        warningsBadge: '%s warnings',
         required: 'Required',
         checklistProgress: '%s/%s done',
         localStateNote: 'Checks and selections live on this page only and reset on reload',
@@ -1457,7 +1459,7 @@ window.__ModuleLoader__.load({
 
     // One card owns its own flashcard state and its own progressive reveal, so
     // multiple artifacts in one reply never share an index or a "mastered" set.
-    function ArtifactCard({ item }) {
+    function ArtifactCard({ item, warnings }) {
       const args = item.args;
       const blocks = Array.isArray(args.blocks) ? args.blocks : [];
       const [index, setIndex] = React.useState(0);
@@ -1490,10 +1492,19 @@ window.__ModuleLoader__.load({
       }, [item.callId, blocks.length]);
 
       const st = { index, setIndex, flipped, setFlipped, mastered, setMastered };
+      const warnList = Array.isArray(warnings) ? warnings : [];
       const head = [
         h('div', { className: 'dsa-title', key: 'title' }, String(args.title ?? t('untitled'))),
         h('div', { className: 'dsa-sub', key: 'sub' },
           `${String(args.kind ?? '')} · ${blocks.length} ${t('blocksUnit')}`),
+        // Soft-budget and truncation warnings stay visible instead of being
+        // swallowed: hover the badge to read what the validator noticed.
+        warnList.length
+          ? h('span', {
+              className: 'dsa-badge', key: 'warn',
+              title: warnList.join('\n'),
+            }, t('warningsBadge', warnList.length))
+          : null,
       ];
 
       return h('div', { className: 'dsa-row' },
@@ -1555,7 +1566,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsa-title' }, t('fenceSchemaInvalid')),
           h('div', { className: 'dsa-sub' }, `${checked.code}: ${checked.message}`));
       }
-      return h(CardBoundary, null, h(ArtifactCard, { item: { callId: 'fence', args: checked.value } }));
+      return h(CardBoundary, null, h(ArtifactCard, {
+        item: { callId: 'fence', args: checked.value },
+        warnings: checked.warnings,
+      }));
     }
 
     function insertStyles(css) {
