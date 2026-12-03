@@ -1,0 +1,9 @@
+{
+  "name": "dsh-carddeck-preview-tools",
+  "private": true,
+  "type": "module",
+  "description": "Dependencies for the preview capture harness only (CDP WebSocket). Nothing here ships in the plugin bundle.",
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

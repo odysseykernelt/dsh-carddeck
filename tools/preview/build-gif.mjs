@@ -13,10 +13,8 @@ const width = Number(process.argv[2] || 1280);
 const colors = Number(process.argv[3] || 224);
 const fallbackMs = Number(process.argv[4] || 7000);
 
-const FFMPEG = [
-  'C:/Users/30672/AppData/Local/Programs/ffmpeg/ffmpeg-9.0.2-full_build/bin/ffmpeg.exe',
-  'ffmpeg',
-].find((p) => p === 'ffmpeg' || existsSync(p));
+// ffmpeg must be on PATH, or point FFMPEG_PATH at the binary.
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 
 const files = readdirSync(frames)
   .filter((f) => /^f\d+\.(png|jpg)$/.test(f))

@@ -14,14 +14,15 @@ import WebSocket from 'ws';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shellPath = path.join(here, 'shell.html');
-const frameDir = path.join(here, 'frames');
-const profileDir = path.join(here, '.edge-profile');
 
 const args = process.argv.slice(2);
 function arg(name, fallback) {
   const i = args.indexOf('--' + name);
   return i === -1 ? fallback : args[i + 1];
 }
+
+const frameDir = path.resolve(arg('out', path.join(here, 'frames')));
+const profileDir = path.join(here, '.edge-profile');
 const interval = Number(arg('interval', 70));
 const total = Number(arg('total', 7200));
 const width = Number(arg('width', 1280));
@@ -56,15 +57,17 @@ async function waitForTarget(timeoutMs) {
   while (Date.now() < deadline) {
     try {
       const list = await getJson('http://127.0.0.1:' + port + '/json/list');
-      const page = list.find((t) => t.type === 'page' && /shell\.html/.test(t.url)) ||
-        list.find((t) => t.type === 'page' && !/^(edge|chrome|devtools|chrome-extension):/.test(t.url));
+      // Fail closed: only the preview harness page is a legitimate target.
+      // Attaching to "any tab" would screenshot someone's browser session.
+      const page = list.find((t) => t.type === 'page' && /shell\.html/.test(t.url));
       if (page && page.webSocketDebuggerUrl) return page;
     } catch {
       /* browser not up yet */
     }
     await sleep(150);
   }
-  throw new Error('CDP target did not appear');
+  throw new Error('preview harness page (shell.html) not found on port ' + port +
+    ' — start shell.html first or drop --attach');
 }
 
 function connect(wsUrl) {
@@ -183,6 +186,20 @@ async function main() {
     });
     await cdp.send('Page.reload', { ignoreCache: true });
     await loaded;
+
+    // Optional static poster: one representative frame from the same real
+    // harness (card A already mounted), written next to the GIF for README
+    // static fallbacks. Never hand-drawn, never a mock.
+    const posterAt = arg('poster', null) === null ? null : Number(arg('poster', 2200));
+    if (posterAt !== null) {
+      await sleep(posterAt);
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      const posterFile = path.resolve(arg('poster-out', path.resolve(here, '..', '..', 'docs', 'preview-poster.png')));
+      writeFileSync(posterFile, Buffer.from(shot.data, 'base64'));
+      console.log('poster ->', posterFile);
+      await cdp.send('Page.reload', { ignoreCache: true });
+      await sleep(600);
+    }
 
     if (stillAt !== null) {
       await sleep(stillAt);
