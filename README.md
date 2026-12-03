@@ -16,7 +16,23 @@ Artifact 行卡片：文档、表格、图表、闪卡、清单、方案选择�
   没有工具调用，也就不存在「落在执行步骤里、回合结束被折叠收走」的卡片。
 - 入场是弹簧式缩放淡入，内容按 block 渐进展开；`prefers-reduced-motion`
   下直接全量显示。本地 React 状态做闪卡与清单交互，**零网络请求**。
-- 围栏 JSON 写坏时，渲染器显示原始代码块，不假装渲染成功。
+- 围栏未闭合时只占一个安静的占位行；闭合后 JSON 写坏显示可读诊断（收到字符数 + 开头片段）；
+  JSON 合法但不符合协议显示「卡片数据不符合协议」错误卡（错误码 + 字段路径）——不假装渲染成功，
+  也不让一张坏卡带崩整条消息。
+
+## 校验管线
+
+```
+card 围栏 → JSON parse → fenceValidateCard（内嵌闸门）
+   ├─ 失败 → 可读错误卡（code + path），不渲染不可信字段
+   └─ 通过 → 归一化后的卡片数据 → ArtifactCard → 各 block 渲染器
+```
+
+`artifact-schema.js` 的 `validateCardFence()` 是协议校验的唯一事实来源（纯函数、零依赖）；
+`client.js` 内嵌同一份逻辑作渲染闸门（浏览器 bundle 无法 import 模块），
+`test/fence-parse.test.js` 的 drift-guard 比对两份 LIMITS，漂移即测试失败。
+未知 block 类型降级为占位行并记 warning（不破坏旧卡片）；软预算与截断产生 warning，
+在卡片头部以「N 条警告」徽标呈现。
 
 ## 上下文注入
 
@@ -35,9 +51,11 @@ Artifact 行卡片：文档、表格、图表、闪卡、清单、方案选择�
 | 文件 | 作用 |
 |---|---|
 | `index.js` | 宿主半部：每 agent 注入使用说明（不注册工具） |
-| `artifact-schema.js` | 纯函数校验 + 限制常量，零依赖，作参考与测试用 |
-| `artifact-schema.test.js` | node:test 单测（12 例），`node --test artifact-schema.test.js` |
-| `client.js` | 客户端半部，手写 bundle（无构建），只用 createElement/useState/useEffect |
+| `artifact-schema.js` | 协议校验唯一事实来源：`validateCardFence` 纯函数 + `LIMITS`，零依赖 |
+| `artifact-schema.test.js` | 校验器正反例单测（13 例） |
+| `test/fence-parse.test.js` | 围栏解析/流式测试（vm 加载真实 client.js，13 例）+ LIMITS drift-guard |
+| `client.js` | 客户端半部，手写 bundle（无构建），含内嵌校验闸门 |
+| `docs/smoke-test.md` | DSH 宿主手工集成清单（装载体积之外的生命周期验证） |
 | `cordis.patch.yml` | bundle patch：`- insert: dsh-carddeck` 一行 |
 | `locale/zh.json` `locale/en.json` | 插件页文案（slot 内文案在 client.js 的 DICTS） |
 | `icon.svg` | 插件图标 |
@@ -61,9 +79,9 @@ Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 不发任何请求；不存在「提交给模型」的按钮。image 只做展示：URL 必须 https，许可缺失时
 标注「许可未确认」，不推断可商用。
 
-硬限制（渲染器参考上限；table / chart 超出会在前端截断，其余项不做宿主校验）：
+硬限制（由渲染前的校验闸门执行；「拒绝」= 显示错误卡，「截断 + 警告」= 渲染并在卡片头部出警告徽标）：
 
-单个围栏建议不超过 8 个 block、3800 字符；更大的内容拆成几张独立小卡，避免流式渲染时整张卡退化。
+单个围栏建议不超过 8 个 block、3800 字符（软预算，超出只警告不拒绝）；更大的内容拆成几张独立小卡，流式渲染更稳。
 
 | 项 | 上限 | 超限行为 |
 |---|---|---|
@@ -84,4 +102,26 @@ Block 集合（未知字段忽略，未知 `type` 降级为占位行）：
 checklist 不接受模型预填的 `checked`（只能用 `initialChecked` 表达建议状态）；
 options 不接受预填的 `selected`。图标来自原创手绘线性图标集
 （`assets/ui-line-icons.svg`，MIT）。
+
+## 安装
+
+本地目录安装（链接 checkout）：DSH 插件管理 `install_bundle` 指向本目录，
+或 Plugins 面板「添加插件」选目录。安装会改 profile。回滚：面板禁用或删目录 + 移除 profile 行。
+
+## 测试
+
+```bash
+node artifact-schema.test.js        # 校验器正反例（13 例）
+node test/fence-parse.test.js       # 围栏解析/流式 + drift-guard（13 例）
+```
+
+## 宿主兼容与已知限制
+
+- 面向 DSH（DeepSeek Harness）插件机制：客户端经 `conversation.chat.markdown.fence` 注册
+  （`card` / `artifact` 两种围栏语言），宿主需暴露 `window.__ModuleLoader__` 与
+  `slots` / `locale` 服务；浏览器 React 只用到 createElement / useState / useEffect / Component。
+- 图片检索不在本插件内：image 块只展示模型或用户提供的 https URL（见实施计划，
+  搜索 provider 需单独立项）。
+- 交互状态不持久化（见 `docs/smoke-test.md` 状态诚实表）。
+- 未知 block 类型降级占位是特性不是漏洞：旧卡片在新版本里必须能看。
 
