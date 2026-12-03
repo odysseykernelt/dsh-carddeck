@@ -998,7 +998,26 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dsa-row' },
         h('div', { className: 'dsa-head' }, head),
         blocks.slice(0, shown).map((b, i) => h('div', { key: i, className: 'dsa-reveal' },
-          renderBlock(b, i, st))));
+          h(CardBoundary, { key: `b${i}` }, renderBlock(b, i, st)))));
+    }
+
+    // A bad block must never take the whole card down: React unmounts the
+    // subtree and the host would fall back to the raw code block. This boundary
+    // keeps the rest of the card and names the block that failed.
+    class CardBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null };
+      }
+      static getDerivedStateFromError(error) {
+        return { error: error && error.message ? error.message : String(error) };
+      }
+      render() {
+        if (this.state.error) {
+          return h('div', { className: 'dsa-sub' }, `块渲染失败：${this.state.error}`);
+        }
+        return this.props.children;
+      }
     }
 
     // A ```card fence goes INSIDE the reply text: prose above and below, and it
@@ -1024,11 +1043,11 @@ window.__ModuleLoader__.load({
         if (streaming) return h('div', { className: 'dsa-sub' }, t('fenceStreaming'));
         // Keep the failure visible: how much text the renderer actually got
         // tells us whether the host handed over a truncated fence or the JSON
-        // itself is malformed. The raw block stays one click away.
+        // itself is malformed.
         return h('div', { className: 'dsa-sub' },
-          `${t('fenceInvalid')}（收到 ${raw.length} 字符，解析失败）`);
+          `${t('fenceInvalid')}（收到 ${raw.length} 字符；开头：${body.slice(0, 60)}）`);
       }
-      return h(ArtifactCard, { item: { callId: 'fence', args } });
+      return h(CardBoundary, null, h(ArtifactCard, { item: { callId: 'fence', args } }));
     }
 
     function insertStyles(css) {
